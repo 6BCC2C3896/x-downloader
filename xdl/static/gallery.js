@@ -93,7 +93,12 @@ function _toggleFav(u, item, heartEl) {
   var on = _isFav(u.uid, item.f);
   if (on) _favRemove(u.uid, item.f);
   else _favAdd(_favRecord(u, item));
-  if (heartEl) heartEl.classList.toggle('on', !on);
+  if (heartEl) {
+    heartEl.classList.toggle('on', !on);
+    heartEl.classList.remove('heart-bounce');
+    void heartEl.offsetWidth;
+    heartEl.classList.add('heart-bounce');
+  }
   if (_favView && on) {
     _favItems = _buildFavItems();
     if (_favItems.length === 0) { showFavorites(true); }
@@ -102,7 +107,59 @@ function _toggleFav(u, item, heartEl) {
   var lf = document.getElementById('lb-fav');
   if (lf && lbFiles[lbIdx] && lbFiles[lbIdx].f === item.f) {
     lf.classList.toggle('on', _isFav(u.uid, item.f));
+    lf.classList.remove('heart-bounce');
+    void lf.offsetWidth;
+    lf.classList.add('heart-bounce');
   }
+  _showFavPillToast(u, item, !on);
+}
+
+function _showFavPillToast(u, item, added) {
+  if (_toastTimer) {
+    clearTimeout(_toastTimer); _toastTimer = null;
+    if (_toastCommit) { _toastCommit(); _toastCommit = null; }
+  }
+  var toast = document.getElementById('toast');
+  var box = document.getElementById('toast-box');
+  var cardEl = document.getElementById('toast-card');
+  var pillEl = document.getElementById('toast-pill');
+
+  cardEl.style.display = 'none'; cardEl.style.opacity = '';
+  pillEl.style.display = 'flex'; pillEl.style.opacity = '0';
+  box.style.transition = 'none';
+  box.style.height = ''; box.style.borderRadius = '28px';
+  toast.classList.remove('toast-in');
+  toast.style.transition = ''; toast.style.transform = ''; toast.style.opacity = '';
+  void toast.offsetWidth;
+
+  document.getElementById('toast-thumb').innerHTML = _thumbHtml(u, item);
+  document.getElementById('toast-label').textContent = added ? '❤️ 已收藏' : '🩶 已取消收藏';
+  document.getElementById('toast-msg').textContent = item.f;
+
+  var undoEl = document.getElementById('toast-undo');
+  undoEl.style.display = 'none';
+
+  pillEl.style.transition = 'opacity 0.18s ease-in';
+  toast.classList.add('toast-in');
+  requestAnimationFrame(function() {
+    requestAnimationFrame(function() {
+      pillEl.style.opacity = '1';
+    });
+  });
+
+  var bar = document.getElementById('toast-bar');
+  bar.style.transition = 'none'; bar.style.transform = 'scaleX(1)';
+  requestAnimationFrame(function() {
+    requestAnimationFrame(function() {
+      bar.style.transition = 'transform 3s linear';
+      bar.style.transform = 'scaleX(0)';
+    });
+  });
+
+  _toastTimer = setTimeout(function() {
+    _toastTimer = null; _toastCommit = null;
+    _hideToast();
+  }, 3000);
 }
 
 function setFavLayout(mode) {
@@ -848,6 +905,8 @@ function _lbResetZoom() {
   if (el && el.tagName === 'IMG') {
     el.style.transform = '';
     el.style.cursor = 'default';
+    el.style.width = '';
+    el.style.height = '';
     el.style.maxWidth = '';
     el.style.maxHeight = '';
   }
@@ -871,9 +930,17 @@ function _lbAttachZoom(el) {
       _lbScale = 1;
       _lbDrag.tx = 0; _lbDrag.ty = 0;
       el.style.transition = 'transform .15s ease';
+      el.style.width = ''; el.style.height = '';
       el.style.maxWidth = ''; el.style.maxHeight = '';
       _lbApplyTransform(el);
       return;
+    }
+    // First zoom from scale=1: freeze the constrained layout size before removing
+    // max-width/max-height to prevent a visual jump to the natural image size.
+    if (_lbScale === 1) {
+      var bw = el.clientWidth, bh = el.clientHeight;
+      el.style.maxWidth = 'none'; el.style.maxHeight = 'none';
+      el.style.width = bw + 'px'; el.style.height = bh + 'px';
     }
     // zoom-to-cursor: keep the point under the mouse fixed
     var cx = window.innerWidth / 2, cy = window.innerHeight / 2;
@@ -882,7 +949,6 @@ function _lbAttachZoom(el) {
     _lbDrag.ty = _lbDrag.ty * ratio + (e.clientY - cy) * (1 - ratio);
     _lbScale = newScale;
     el.style.transition = 'none';
-    el.style.maxWidth = 'none'; el.style.maxHeight = 'none';
     _lbApplyTransform(el);
   };
 
@@ -1408,7 +1474,7 @@ var _dlEs = null;
 
 function _dlInit() {
   if (!_API_MODE) return;
-  document.getElementById('dl-btn').style.display = '';
+  document.getElementById('dl-btn').style.display = 'inline-flex';
   _dlRenderForm();
 }
 
@@ -1547,13 +1613,27 @@ function _dlConnectStream() {
   };
 }
 
+function _stripAnsi(text) {
+  var s = text
+    .replace(/\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g, '')
+    .replace(/\x1b[\x20-\x2f]*[\x40-\x5e\x60-\x7e]/g, '');
+  return s.split('\n').map(function(line) {
+    var parts = line.split('\r');
+    return parts[parts.length - 1].trim();
+  }).join('\n');
+}
+
 function _dlAppendLog(text, cls) {
   if (!text && text !== 0) return;
   var log = document.getElementById('dl-log');
-  var line = document.createElement('div');
-  if (cls) line.className = cls;
-  line.textContent = text;
-  log.appendChild(line);
+  var clean = _stripAnsi(String(text));
+  clean.split('\n').forEach(function(line) {
+    if (line === '') return;
+    var div = document.createElement('div');
+    if (cls) div.className = cls;
+    div.textContent = line;
+    log.appendChild(div);
+  });
   log.scrollTop = log.scrollHeight;
 }
 
@@ -1571,8 +1651,8 @@ function _dlSetStatus(running, code) {
     status.textContent = '空闲';
   } else if (code === 0) {
     status.textContent = '✅ 完成';
-    if (topbarRefresh) topbarRefresh.style.display = '';
-    if (panelRefresh) panelRefresh.style.display = '';
+    if (topbarRefresh) topbarRefresh.style.display = 'inline-flex';
+    if (panelRefresh) panelRefresh.style.display = 'inline-flex';
   } else {
     status.textContent = '❌ 失败 (' + code + ')';
   }

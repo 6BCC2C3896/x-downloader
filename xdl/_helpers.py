@@ -13,7 +13,7 @@ from rich.table import Table
 from .db import KVStore
 from .media_parser import MediaItem
 
-console = Console()
+console = Console(legacy_windows=False)
 
 # Key format used in the DB/store state table
 _CURSOR_KEY = "cursor:{mode}:{target_id}"

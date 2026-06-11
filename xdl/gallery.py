@@ -11,7 +11,7 @@ from urllib.parse import quote as _url_quote
 
 from rich.console import Console
 
-console = Console()
+console = Console(legacy_windows=False)
 
 
 def _read_static(name: str) -> str:
@@ -217,3 +217,4 @@ def generate_gallery(output_dir: Path) -> None:
         f"[green]✓ Gallery generated:[/green] {index_path}\n"
         f"  [dim]{len(users)} users · {total} media files[/dim]"
     )
+

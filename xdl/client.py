@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 import httpx
 from rich.console import Console
 
-console = Console()
+console = Console(legacy_windows=False)
 
 # GraphQL feature flags required by X's timeline endpoints
 _TWEET_FEATURES = {
@@ -474,6 +474,18 @@ class XClient:
                         )
                     response.raise_for_status()
 
+                # 400/404 on a GraphQL endpoint almost always means the query ID
+                # is outdated (X rotated it). Retrying is pointless — fail fast
+                # with an actionable hint instead of burning ~6 min of backoff.
+                if response.status_code in (400, 404):
+                    raise RuntimeError(
+                        f"X API returned {response.status_code} for this GraphQL query.\n"
+                        "This usually means the GraphQL query ID is outdated "
+                        "(X changed its web frontend).\n"
+                        "→ Run: xdl update-ids   to fetch and save the latest query IDs,\n"
+                        "  then re-run your command."
+                    )
+
                 response.raise_for_status()
                 return response.json()
 
@@ -562,3 +574,4 @@ def _parse_timeline(
             # or absent if this is the final page.
 
     return tweets, cursor
+

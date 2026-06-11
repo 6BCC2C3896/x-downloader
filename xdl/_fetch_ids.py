@@ -1,11 +1,25 @@
-"""One-shot script to extract current GraphQL query IDs from X's JS bundle."""
+"""Extract current GraphQL query IDs from X's JS bundle."""
+from __future__ import annotations
+
 import asyncio
 import re
+from typing import Callable
+
 import httpx
 
-TARGETS = ["UserByScreenName", "UserTweets", "Likes", "Viewer", "TweetDetail"]
+TARGETS = ["UserByScreenName", "UserTweets", "UserMedia", "Likes", "Viewer", "TweetDetail"]
 
-async def fetch_ids(proxy: str | None = None) -> dict:
+
+async def fetch_ids(
+    proxy: str | None = None,
+    on_progress: Callable[[str], None] | None = None,
+) -> dict:
+    def log(msg: str, *, end: str = "\n", flush: bool = False) -> None:
+        if on_progress is not None:
+            on_progress(msg)
+        else:
+            print(msg, end=end, flush=flush)
+
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -17,9 +31,9 @@ async def fetch_ids(proxy: str | None = None) -> dict:
     async with httpx.AsyncClient(
         headers=headers, follow_redirects=True, timeout=30, proxy=proxy
     ) as client:
-        print("Fetching x.com home page...")
+        log("Fetching x.com home page...")
         resp = await client.get("https://x.com/")
-        print(f"  Status: {resp.status_code}")
+        log(f"  Status: {resp.status_code}")
 
         # Find JS bundle URLs (abs.twimg.com/responsive-web/client-web/*.js)
         js_urls: list[str] = re.findall(
@@ -29,16 +43,15 @@ async def fetch_ids(proxy: str | None = None) -> dict:
         # Deduplicate preserving order
         seen: set[str] = set()
         js_urls = [u for u in js_urls if not (u in seen or seen.add(u))]  # type: ignore[func-returns-value]
-        print(f"  Found {len(js_urls)} JS bundles")
+        log(f"  Found {len(js_urls)} JS bundles")
 
         found: dict[str, str] = {}
         for js_url in js_urls:
             short = js_url.split("/")[-1]
-            print(f"  Scanning {short} …", end=" ", flush=True)
             try:
                 r = await client.get(js_url, timeout=20)
                 if r.status_code != 200:
-                    print(f"skip ({r.status_code})")
+                    log(f"  Scanning {short} … skip ({r.status_code})")
                     continue
                 text = r.text
                 hits = 0
@@ -53,9 +66,9 @@ async def fetch_ids(proxy: str | None = None) -> dict:
                         if m:
                             found[target] = m.group(1)
                             hits += 1
-                print(f"found {hits}" if hits else "nothing")
+                log(f"  Scanning {short} … " + (f"found {hits}" if hits else "nothing"))
             except Exception as exc:
-                print(f"error: {exc}")
+                log(f"  Scanning {short} … error: {exc}")
 
             if len(found) >= len(TARGETS):
                 break
@@ -75,7 +88,8 @@ if __name__ == "__main__":
         for name, qid in ids.items():
             print(f"  {name}: {qid}")
         print()
-        print("Run this command to update your config:")
+        print("Tip: run 'xdl update-ids' to fetch and save these automatically.")
+        print("Or update your config manually:")
         parts = " ".join(f'--query-id "{k}={v}"' for k, v in ids.items())
         print(f"  xdl config {parts}")
     else:

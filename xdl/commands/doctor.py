@@ -79,6 +79,12 @@ async def _run_doctor() -> None:
                 f"  [red]✗[/red] {name} → 403 Forbidden\n"
                 "    [yellow]→ Cookie rejected. Ensure you copied from x.com (not twitter.com).[/yellow]"
             )
+        if code in (400, 404):
+            return (
+                f"  [red]✗[/red] {name} → {code}\n"
+                "    [yellow]→ Query ID is likely outdated. "
+                "Run [bold]xdl update-ids[/bold] to refresh it.[/yellow]"
+            )
         return f"  [yellow]?[/yellow] {name} → {code}"
 
     async def _test_connectivity(client_proxy: str | None, label: str) -> None:
@@ -114,6 +120,6 @@ async def _run_doctor() -> None:
     console.print(
         "\n[dim]Tip: get auth_token & ct0 from browser DevTools → "
         "Application → Cookies → https://x.com[/dim]\n"
-        "[dim]Tip: if GraphQL returns 404, run [bold]python _fetch_ids.py[/bold] "
+        "[dim]Tip: if GraphQL returns 400/404, run [bold]xdl update-ids[/bold] "
         "to auto-update query IDs[/dim]"
     )

@@ -6,7 +6,6 @@
 
 [中文](README.zh-CN.md) | [English](README.md)
 
-
 ---
 
 ## Table of Contents
@@ -29,25 +28,25 @@
 
 ## Features
 
-| Feature | Description |
-|---------|-------------|
-| 🖼️ **User Media** | Download all images, GIFs, and videos from any user's tweets; `--media-only` queries the Media tab directly |
-| ❤️ **Liked Tweets** | Download media from your liked tweets, organized by original author |
-| 🐦 **Single Tweet** | Download media from a single tweet by ID or URL |
-| 🔍 **Type Filter** | `--image-only` / `--video-only` to download only images (incl. GIFs) or videos |
-| 📦 **Two Storage Modes** | `folder` (directory tree) or `sqlite` (single `.db` file) |
-| 🌐 **Built-in Gallery** | `xdl serve` starts a local HTTP server to visually browse downloaded media |
-| 🔄 **Incremental & Resume** | Second run only downloads new content; Ctrl+C resumes from where it left off |
-| ⚡ **Concurrent Downloads** | Async multi-threaded, default 5 concurrent connections |
-| 📁 **Archive Import** | Bulk import liked media from X data archive (`like.js`) |
-| 🎞️ **Video Thumbnails** | Auto-generate MP4 preview images via ffmpeg |
+| Feature                     | Description                                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 🖼️ **User Media**           | Download all images, GIFs, and videos from any user's tweets; `--media-only` queries the Media tab directly |
+| ❤️ **Liked Tweets**         | Download media from your liked tweets, organized by original author                                         |
+| 🐦 **Single Tweet**         | Download media from a single tweet by ID or URL                                                             |
+| 🔍 **Type Filter**          | `--image-only` / `--video-only` to download only images (incl. GIFs) or videos                              |
+| 📦 **Two Storage Modes**    | `folder` (directory tree) or `sqlite` (single `.db` file)                                                   |
+| 🌐 **Built-in Gallery**     | `xdl serve` starts a local HTTP server to visually browse downloaded media                                  |
+| 🔄 **Incremental & Resume** | Second run only downloads new content; Ctrl+C resumes from where it left off                                |
+| ⚡ **Concurrent Downloads** | Async multi-threaded, default 5 concurrent connections                                                      |
+| 📁 **Archive Import**       | Bulk import liked media from X data archive (`like.js`)                                                     |
+| 🎞️ **Video Thumbnails**     | Auto-generate MP4 preview images via ffmpeg                                                                 |
 
 ---
 
 ## Requirements
 
 - Python 3.10+
-- [ffmpeg](https://ffmpeg.org/download.html) *(optional, for video thumbnails)*
+- [ffmpeg](https://ffmpeg.org/download.html) _(optional, for video thumbnails)_
 
 ---
 
@@ -77,10 +76,10 @@ xdl authenticates using your browser cookies — no developer account or API key
 2. Press **F12** → **Application** → **Cookies** → `https://x.com`
 3. Copy the **Value** of these two cookies:
 
-   | Cookie | Description |
-   |--------|-------------|
+   | Cookie       | Description                           |
+   | ------------ | ------------------------------------- |
    | `auth_token` | Login credential (~40 hex characters) |
-   | `ct0` | CSRF token (~32 characters) |
+   | `ct0`        | CSRF token (~32 characters)           |
 
 > ⚠️ **Never share your cookies or commit them to a repository.**
 
@@ -219,6 +218,9 @@ A browser will automatically open at `http://localhost:<port>`. Right-click to d
 # Diagnose credentials and API connectivity
 xdl doctor
 
+# Refresh GraphQL query IDs when X changes its frontend
+xdl update-ids
+
 # Show download statistics
 xdl stats gallery.db
 
@@ -236,13 +238,13 @@ xdl convert ./downloads gallery.db
 
 ## Storage Modes
 
-| | Folder Mode | SQLite Mode |
-|-|-------------|-------------|
-| Storage format | Directory tree | Single `.db` file |
-| Direct access | ✅ Open with any image viewer | ❌ Requires `xdl serve` |
-| Gallery | Basic HTML gallery | Full interactive gallery |
-| Portability | Entire directory needed | Single file |
-| Search / Delete | ❌ | ✅ Supported in gallery |
+|                 | Folder Mode                   | SQLite Mode              |
+| --------------- | ----------------------------- | ------------------------ |
+| Storage format  | Directory tree                | Single `.db` file        |
+| Direct access   | ✅ Open with any image viewer | ❌ Requires `xdl serve`  |
+| Gallery         | Basic HTML gallery            | Full interactive gallery |
+| Portability     | Entire directory needed       | Single file              |
+| Search / Delete | ❌                            | ✅ Supported in gallery  |
 
 ---
 
@@ -289,24 +291,24 @@ x-downloader/
 
 ## Troubleshooting
 
-| Error | Cause | Solution |
-|-------|-------|----------|
-| `401 Unauthorized` | Expired cookies | Re-copy `auth_token` and `ct0` from your browser |
-| `403 Forbidden` | Invalid cookies | Make sure you copy from `x.com` (not `twitter.com`) |
-| `503 Service Unavailable` | X server issue | Wait 30 seconds; auto-retries up to 8 times |
-| Auto-detect account fails | `settings.json` API unavailable | Use `xdl likes --me your_username` |
-| GraphQL request fails | Query ID has been updated | See below |
-| `--media-only` returns nothing | Empty Media tab or rate limited | Check user has media; try without `--media-only` |
+| Error                          | Cause                           | Solution                                            |
+| ------------------------------ | ------------------------------- | --------------------------------------------------- |
+| `401 Unauthorized`             | Expired cookies                 | Re-copy `auth_token` and `ct0` from your browser    |
+| `403 Forbidden`                | Invalid cookies                 | Make sure you copy from `x.com` (not `twitter.com`) |
+| `503 Service Unavailable`      | X server issue                  | Wait 30 seconds; auto-retries up to 8 times         |
+| Auto-detect account fails      | `settings.json` API unavailable | Use `xdl likes --me your_username`                  |
+| GraphQL request fails          | Query ID has been updated       | See below                                           |
+| `--media-only` returns nothing | Empty Media tab or rate limited | Check user has media; try without `--media-only`    |
 
 ### Updating GraphQL Query IDs
 
 When X updates its frontend and API requests start failing:
 
-1. Run `python -m xdl._fetch_ids` to automatically scan for the latest IDs (requires a proxy)
-2. Or check DevTools → Network, filter for `UserTweets` / `UserMedia` requests, and copy the ID from the URL
+1. Run `xdl update-ids` — fetches the latest IDs and saves them to your config in one step (use `--dry-run` to preview, `--proxy` if needed)
+2. Or check DevTools → Network, filter for `UserTweets` / `UserMedia` requests, and copy the ID from the URL, then run `xdl config --query-id "UserTweets=<ID>"`
 3. See also: [fa0311/TwitterInternalAPIDocument](https://github.com/fa0311/TwitterInternalAPIDocument) (auto-updated daily)
 
-Then update the `query_ids` field in `~/.x-downloader/config.json`.
+`xdl update-ids` writes directly to `~/.x-downloader/config.json`; for the manual options edit the `query_ids` field yourself.
 
 ---
 

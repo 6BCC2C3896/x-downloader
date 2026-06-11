@@ -23,7 +23,7 @@ from .media_parser import MediaItem
 if TYPE_CHECKING:
     from .store import SQLiteStore
 
-console = Console()
+console = Console(legacy_windows=False)
 
 # Headers that belong to the X API session — strip before hitting CDN
 _STRIP_HEADERS: frozenset[str] = frozenset({
@@ -85,6 +85,29 @@ async def fetch_bytes(item: MediaItem, http: httpx.AsyncClient, *, retries: int 
     return None
 
 
+async def _generate_thumb(store: "SQLiteStore", item: MediaItem, data: bytes) -> bool:
+    """Generate a thumbnail for *item* and persist it to *store*.
+
+    CPU-bound work (ffmpeg / Pillow) runs in a thread pool so the event loop
+    is not blocked.  Returns True on success, False otherwise.
+    """
+    from .thumb import extract_frame, resize_image
+
+    try:
+        if item.media_type in ("video", "animated_gif"):
+            jpeg = await asyncio.to_thread(extract_frame, data)
+        elif item.media_type == "photo":
+            jpeg = await asyncio.to_thread(resize_image, data)
+        else:
+            return False
+        if jpeg:
+            store.save_thumb(item.author_id, item.filename, jpeg)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 async def download_one(
     item: MediaItem,
     http: httpx.AsyncClient,
@@ -94,13 +117,16 @@ async def download_one(
     mode: str,
     folder_name: str,
     store: "SQLiteStore | None" = None,
-) -> tuple[bool, bool]:
-    """Download a single MediaItem. Returns (downloaded, skipped)."""
+) -> tuple[bool, bool, bool]:
+    """Download a single MediaItem.
+
+    Returns (downloaded, skipped, thumb_generated).
+    """
     if store is not None:
         if store.is_done(item.tweet_id, item.filename):
-            return False, True
+            return False, True, False
     elif db.is_done(item.tweet_id, item.filename):
-        return False, True
+        return False, True, False
 
     if store is None:
         assert output_dir is not None
@@ -109,12 +135,13 @@ async def download_one(
         dest = folder / item.filename
         if dest.exists():
             db.mark_done(item.tweet_id, item.author_id, item.filename, item.media_type)
-            return False, True
+            return False, True, False
 
+    data: bytes | None = None
     async with semaphore:
         data = await fetch_bytes(item, http)
         if data is None:
-            return False, False
+            return False, False, False
         if store is not None:
             store.save(item, data)
         else:
@@ -124,7 +151,14 @@ async def download_one(
             async with aiofiles.open(dest, "wb") as f:
                 await f.write(data)
             db.mark_done(item.tweet_id, item.author_id, item.filename, item.media_type)
-        return True, False
+
+    # Auto-generate thumbnail when saving to the SQLite store.
+    # Runs outside the semaphore so it doesn't throttle concurrent downloads.
+    if store is not None and data is not None:
+        thumb_ok = await _generate_thumb(store, item, data)
+        return True, False, thumb_ok
+
+    return True, False, False
 
 
 async def drain_download_tasks(tasks: list[asyncio.Task]) -> tuple[int, int]:
@@ -137,20 +171,24 @@ async def drain_download_tasks(tasks: list[asyncio.Task]) -> tuple[int, int]:
     total = len(tasks)
 
     # Tally already-finished tasks before showing the progress bar
-    downloaded = skipped = 0
+    downloaded = skipped = thumbs = 0
     for t in tasks:
         if t.done() and not t.cancelled():
             try:
-                ok, skip = t.result()
+                ok, skip, thumb = t.result()
                 if ok:
                     downloaded += 1
                 elif skip:
                     skipped += 1
+                if thumb:
+                    thumbs += 1
             except Exception:
                 pass
 
     def _desc() -> str:
         d = f"Downloading… [green]{downloaded}↓[/green]"
+        if thumbs:
+            d += f"  [blue]{thumbs}🖼[/blue]"
         if skipped:
             d += f"  [dim]{skipped} skipped[/dim]"
         return d
@@ -169,11 +207,13 @@ async def drain_download_tasks(tasks: list[asyncio.Task]) -> tuple[int, int]:
             progress.advance(prog_id, total - len(pending))
             for fut in asyncio.as_completed(pending):
                 try:
-                    ok, skip = await fut
+                    ok, skip, thumb = await fut
                     if ok:
                         downloaded += 1
                     elif skip:
                         skipped += 1
+                    if thumb:
+                        thumbs += 1
                 except Exception:
                     pass
                 progress.update(prog_id, advance=1, description=_desc())
@@ -205,8 +245,7 @@ async def download_all(
         return 0, 0
 
     semaphore = asyncio.Semaphore(concurrency)
-    downloaded = 0
-    skipped = 0
+    downloaded = skipped = thumbs = 0
 
     async with httpx.AsyncClient(
         headers=make_cdn_headers(headers), follow_redirects=True, timeout=60.0, proxy=proxy
@@ -221,17 +260,28 @@ async def download_all(
         ) as progress:
             task_id = progress.add_task("Downloading…", total=len(items))
 
+            def _desc() -> str:
+                d = f"Downloading… [green]{downloaded}↓[/green]"
+                if thumbs:
+                    d += f"  [blue]{thumbs}🖼[/blue]"
+                if skipped:
+                    d += f"  [dim]{skipped} skipped[/dim]"
+                return d
+
             async def _task(item: MediaItem) -> None:
-                nonlocal downloaded, skipped
-                ok, skip = await download_one(
+                nonlocal downloaded, skipped, thumbs
+                ok, skip, thumb = await download_one(
                     item, http, output_dir, db, semaphore, mode, folder_name, store
                 )
                 if ok:
                     downloaded += 1
                 elif skip:
                     skipped += 1
-                progress.advance(task_id)
+                if thumb:
+                    thumbs += 1
+                progress.update(task_id, advance=1, description=_desc())
 
             await asyncio.gather(*[_task(item) for item in items])
 
     return downloaded, skipped
+

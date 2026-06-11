@@ -27,7 +27,7 @@ from threading import Thread
 
 from rich.console import Console
 
-console = Console()
+console = Console(legacy_windows=False)
 
 
 # ---------------------------------------------------------------------------
@@ -536,14 +536,14 @@ def _build_task_argv(cmd: str, db_path: str, args: dict) -> list[str]:
         ids = [x.strip() for x in raw.splitlines() if x.strip()]
         if not ids:
             raise ValueError("推文ID/URL不能为空")
-        argv = base + ["tweet"] + ids + ["--db", db_path]
+        argv = base + ["tweet"] + ids + ["--single", "--db", db_path]
         if args.get("media_type") == "image":
             argv += ["--image-only"]
         elif args.get("media_type") == "video":
             argv += ["--video-only"]
         return argv
     if cmd == "likes":
-        argv = base + ["likes", "--db", db_path]
+        argv = base + ["likes", "--single", "--db", db_path]
         if args.get("me"):
             argv += ["--me", args["me"].strip().lstrip("@")]
         limit = str(args.get("limit", 0) or 0)
@@ -708,3 +708,4 @@ def serve(path: str, port: int = 0) -> None:
         console.print("\n[dim]Server stopped.[/dim]")
     finally:
         server.server_close()
+

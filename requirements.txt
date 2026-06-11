@@ -3,3 +3,4 @@ aiofiles>=23.2.1
 click>=8.1.7
 rich>=13.7.0
 python-dotenv>=1.0.0
+Pillow>=10.0.0
