@@ -82,3 +82,33 @@ def cmd_stats(db: Optional[str]) -> None:
         f"[bold]{_fmt_bytes(total_bytes)}[/bold]",
     )
     console.print(table)
+
+
+@click.command("rebuild-stats")
+@click.argument("db", required=False, default=None)
+def cmd_rebuild_stats(db: Optional[str]) -> None:
+    """Rebuild the user_stats cache table (use after upgrading or if `serve` is slow)."""
+    from ..store import SQLiteStore
+
+    cfg = load_config()
+    if db:
+        db_path = Path(db).expanduser().resolve()
+    else:
+        db_path_str = cfg.get("db_path", "")
+        if db_path_str:
+            db_path = Path(db_path_str)
+        else:
+            output_dir = cfg.get("output_dir", "")
+            db_path = Path(output_dir) / "x-gallery.db" if output_dir else None
+
+    if not db_path or not db_path.is_file():
+        console.print(
+            "[red]✗ DB not found.[/red] "
+            "Pass a [bold].db[/bold] file or set [bold]config --db[/bold]."
+        )
+        raise SystemExit(1)
+
+    store = SQLiteStore(db_path)
+    with console.status(f"[cyan]Rebuilding user_stats in {db_path.name}…[/cyan]"):
+        n = store.rebuild_user_stats()
+    console.print(f"[green]✓ Rebuilt user_stats — {n} users.[/green]")

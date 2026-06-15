@@ -28,16 +28,16 @@ from ._feed import FeedSpec, run_feed
     help="Ignore incremental history and re-scan all tweets"
 )
 @click.option(
-    "--mode", default=None, type=click.Choice(["folder", "sqlite"]),
-    help="Storage mode: folder (default) or sqlite"
+    "--folder", is_flag=True, default=False,
+    help="Use folder storage instead of single SQLite .db file"
 )
 @click.option(
-    "--single", is_flag=True, default=False,
-    help="Store everything in a single SQLite .db file (shorthand for --mode sqlite)"
+    "--single", is_flag=True, default=True,
+    help="Store everything in a single SQLite .db file (default)"
 )
 @click.option(
-    "--db", default=None,
-    help="Path to .db file (sqlite mode; default: <output>.db)"
+    "--db", required=True,
+    help="Path to .db file (required)"
 )
 @click.option(
     "--scan-delay", default=None, type=float,
@@ -56,15 +56,15 @@ from ._feed import FeedSpec, run_feed
               help="Only download tweets on or before DATE (YYYY-MM-DD)")
 def cmd_user(
     username: str, output: Optional[str], limit: int, full: bool,
-    mode: Optional[str], single: bool, db: Optional[str],
+    folder: bool, single: bool, db: Optional[str],
     scan_delay: Optional[float], debug: bool, media_only: bool,
     image_only: bool, video_only: bool,
     since: Optional[str], until: Optional[str],
 ) -> None:
     """Download images/GIFs from USERNAME's tweets.
 
-    Files are saved to: OUTPUT_DIR/{user_id}/  (folder mode)
-    or into a single .db file  (--single / --mode sqlite).
+    Files are saved to: OUTPUT_DIR/{user_id}/  (--folder mode)
+    or into a single .db file  (default / --single).
 
     On subsequent runs only new tweets are fetched (incremental mode).
     Use --full to force a complete re-scan.
@@ -74,7 +74,8 @@ def cmd_user(
         _check_media_filter(image_only, video_only)
         since_date = _parse_date_option(since) if since else None
         until_date = _parse_date_option(until) if until else None
-        asyncio.run(_run_user(username, output, limit, full, mode, single, db, scan_delay, debug, media_only, image_only, video_only, since_date, until_date))
+        storage_mode = "folder" if folder else None
+        asyncio.run(_run_user(username, output, limit, full, storage_mode, single, db, scan_delay, debug, media_only, image_only, video_only, since_date, until_date))
     except RuntimeError as exc:
         console.print(f"\n[bold red]Error:[/bold red] {exc}")
         raise SystemExit(1)
@@ -82,7 +83,7 @@ def cmd_user(
 
 async def _run_user(
     username: str, output_override: Optional[str], limit: int, full: bool,
-    storage_mode: Optional[str] = None, single: bool = False,
+    storage_mode: Optional[str] = None, single: bool = True,
     db_path: Optional[str] = None,
     scan_delay: Optional[float] = None, debug: bool = False,
     media_only: bool = False,

@@ -39,14 +39,14 @@ def _parse_tweet_id(value: str) -> str:
 )
 @click.option("--output", default=None, help="Override output directory")
 @click.option(
-    "--mode", default=None, type=click.Choice(["folder", "sqlite"]),
-    help="Storage mode: folder (default) or sqlite",
+    "--folder", is_flag=True, default=False,
+    help="Use folder storage instead of single SQLite .db file",
 )
 @click.option(
-    "--single", is_flag=True, default=False,
-    help="Store in a single SQLite .db file (shorthand for --mode sqlite)",
+    "--single", is_flag=True, default=True,
+    help="Store in a single SQLite .db file (default)",
 )
-@click.option("--db", default=None, help="Path to .db file (sqlite mode)")
+@click.option("--db", required=True, help="Path to .db file (required)")
 @click.option("--image-only", "image_only", is_flag=True, default=False,
               help="Download only images and GIFs (skip videos)")
 @click.option("--video-only", "video_only", is_flag=True, default=False,
@@ -55,7 +55,7 @@ def cmd_tweet(
     tweet_ids_or_urls: tuple[str, ...],
     ids_file: Optional[str],
     output: Optional[str],
-    mode: Optional[str],
+    folder: bool,
     single: bool,
     db: Optional[str],
     image_only: bool,
@@ -105,8 +105,9 @@ def cmd_tweet(
     if not tweet_ids:
         raise SystemExit(1)
 
+    storage_mode = "folder" if folder else None
     try:
-        asyncio.run(_run_tweets(tweet_ids, output, mode, single, db, image_only, video_only))
+        asyncio.run(_run_tweets(tweet_ids, output, storage_mode, single, db, image_only, video_only))
     except RuntimeError as exc:
         console.print(f"\n[bold red]Error:[/bold red] {exc}")
         raise SystemExit(1)
@@ -127,14 +128,11 @@ async def _run_tweets(
 
     store = None
     if eff_mode == "sqlite":
+        if not db_path:
+            console.print("[bold red]Error:[/bold red] --db is required in single mode.")
+            raise SystemExit(1)
         from ..store import SQLiteStore
-        if db_path:
-            _db_file = Path(db_path).expanduser()
-        elif cfg.get("db_path"):
-            _db_file = Path(cfg["db_path"]).expanduser()
-        else:
-            _out = Path(output_override or cfg["output_dir"])
-            _db_file = _out.parent / (_out.name + ".db")
+        _db_file = Path(db_path).expanduser()
         store = SQLiteStore(_db_file)
         console.print(f"[dim]SQLite mode: {_db_file}[/dim]")
         output_dir = None

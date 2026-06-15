@@ -83,14 +83,11 @@ async def run_feed(
 
     store = None
     if eff_mode == "sqlite":
+        if not db_path:
+            console.print("[bold red]Error:[/bold red] --db is required in single mode.")
+            raise SystemExit(1)
         from ..store import SQLiteStore
-        if db_path:
-            _db_file = Path(db_path).expanduser()
-        elif cfg.get("db_path"):
-            _db_file = Path(cfg["db_path"]).expanduser()
-        else:
-            _out = Path(output_override or cfg["output_dir"])
-            _db_file = _out.parent / (_out.name + ".db")
+        _db_file = Path(db_path).expanduser()
         store = SQLiteStore(_db_file)
         console.print(f"[dim]SQLite mode: {_db_file}[/dim]")
         output_dir = None

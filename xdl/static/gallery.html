@@ -2,8 +2,13 @@
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>X Gallery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 __GALLERY_CSS__
 </style>
@@ -16,7 +21,7 @@ __GALLERY_CSS__
 </div>
 
 <div class="topbar">
-  <button class="back-btn" id="back-btn" onclick="history.back()">← 返回</button>
+  <button class="back-btn" id="back-btn" onclick="history.back()">&#8592; 返回</button>
   <h1 id="topbar-title">X Gallery</h1>
   <input type="search" id="search-input" class="search-box" placeholder="搜索用户…" oninput="onSearch(this.value)">
   <span id="ust-wrap" style="display:none;align-items:center;gap:6px;margin-left:8px">
@@ -25,12 +30,12 @@ __GALLERY_CSS__
     <button class="st" id="ust-count" onclick="setUserSort('count')">数量</button>
     <button class="st ust-recent" id="ust-recent" onclick="setUserSort('recent')">最近</button>
     <span class="sort-divider">|</span>
-    <button class="ft fav-nav" id="fav-nav" onclick="showFavorites()">❤️ 收藏夹<span id="fav-count"></span></button>
+    <button class="ft fav-nav" id="fav-nav" onclick="showFavorites()">&#9829; 收藏夹<span id="fav-count"></span></button>
     <span class="sort-divider">|</span>
     <button class="ft" id="user-sel-toggle" onclick="toggleUserSelMode()">多选</button>
   </span>
-  <button class="ft" id="dl-btn" onclick="toggleDlPanel()" title="下载/更新">⬇ 更新</button>
-  <button class="ft" id="dl-gallery-refresh-btn" onclick="dlRefreshGallery()" title="刷新画廊" style="display:none">🔄 刷新</button>
+  <button class="ft" id="dl-btn" onclick="toggleDlPanel()" title="下载/更新">&#8681; 更新</button>
+  <button class="ft" id="dl-gallery-refresh-btn" onclick="dlRefreshGallery()" title="刷新画廊" style="display:none">&#8635; 刷新</button>
   <span class="meta" id="topbar-meta">__META_TEXT__</span>
 </div>
 
@@ -103,15 +108,15 @@ __GALLERY_CSS__
   <button id="lb-close" onclick="lbClose()">&#x2715;</button>
   <button id="lb-fav" onclick="event.stopPropagation();lbToggleFav()" title="收藏">&#9829;</button>
   <div id="lb-counter"></div>
-  <a id="lb-tweet" href="#" target="_blank" rel="noopener" onclick="event.stopPropagation()">查看推文 ↗</a>
+  <a id="lb-tweet" href="#" target="_blank" rel="noopener" onclick="event.stopPropagation()">查看推文 &#8599;</a>
 </div>
 
 <!-- Download panel -->
 <div id="dl-overlay" onclick="toggleDlPanel()"></div>
 <div id="dl-panel">
   <div id="dl-header">
-    <span id="dl-title">⬇ 下载 / 更新</span>
-    <button id="dl-close" onclick="toggleDlPanel()">✕</button>
+    <span id="dl-title">&#8681; 下载 / 更新</span>
+    <button id="dl-close" onclick="toggleDlPanel()">&#x2715;</button>
   </div>
   <div id="dl-tabs">
     <button class="dl-tab active" data-cmd="user" onclick="dlSelectCmd('user')">用户媒体</button>
@@ -121,13 +126,21 @@ __GALLERY_CSS__
   </div>
   <div id="dl-form"></div>
   <div id="dl-actions">
-    <button id="dl-start-btn" onclick="dlStart()">▶ 开始</button>
+    <button id="dl-start-btn" onclick="dlStart()">&#9654; 开始</button>
     <span id="dl-status">空闲</span>
-    <button id="dl-panel-refresh-btn" onclick="dlRefreshGallery()" style="display:none;margin-left:auto">🔄 刷新画廊</button>
+    <button id="dl-panel-refresh-btn" onclick="dlRefreshGallery()" style="display:none;margin-left:auto">&#8635; 刷新画廊</button>
   </div>
   <div id="dl-log-wrap">
     <div id="dl-log"></div>
   </div>
+</div>
+
+<!-- Keyboard shortcut hints -->
+<div class="kbd-hint" id="kbd-hint">
+  <span><kbd>&#8592;</kbd> <kbd>&#8594;</kbd> 翻页</span>
+  <span><kbd>Esc</kbd> 关闭</span>
+  <span><kbd>F</kbd> 收藏</span>
+  <span><kbd>/</kbd> 搜索</span>
 </div>
 
 <script>

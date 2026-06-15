@@ -46,10 +46,40 @@ _EXTRA_TYPES: dict[str, str] = {
 
 _MEDIA_CACHE_CONTROL = "public, max-age=86400, immutable"
 
+# In-memory LRU cache for thumbnail blobs (avoids repeated SQLite reads).
+# Each entry is ~10-30 KB; 2000 entries ≈ 40 MB max.
+from collections import OrderedDict
+
+class _LRUCache:
+    def __init__(self, maxsize: int = 2000) -> None:
+        self._max = maxsize
+        self._data: OrderedDict[str, bytes] = OrderedDict()
+
+    def get(self, key: str) -> bytes | None:
+        v = self._data.get(key)
+        if v is not None:
+            self._data.move_to_end(key)
+        return v
+
+    def put(self, key: str, val: bytes) -> None:
+        if key in self._data:
+            self._data.move_to_end(key)
+        self._data[key] = val
+        while len(self._data) > self._max:
+            self._data.popitem(last=False)
+
+_thumb_cache = _LRUCache()
+
 
 def _guess_ctype(filename: str) -> str:
     ext = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     return _EXTRA_TYPES.get(ext) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
+def _etag_json(body: bytes) -> str:
+    """Content-based ETag for JSON API responses."""
+    h = hashlib.sha1(body, usedforsecurity=False).hexdigest()
+    return f'"{h[:20]}"'
 
 
 def _etag(user_id: str, filename: str) -> str:
@@ -75,8 +105,14 @@ class _RangeMixin:
         if not head_only:
             self.wfile.write(body)  # type: ignore[attr-defined]
 
-    def _send_json(self, body: bytes, *, head_only: bool = False) -> None:
+    def _send_json(self, body: bytes, *, head_only: bool = False, etag: str = "") -> None:
         """Send a JSON response, gzip-compressed when the client accepts it."""
+        if etag and self.headers.get("If-None-Match") == etag:  # type: ignore[attr-defined]
+            self.send_response(304)  # type: ignore[attr-defined]
+            self.send_header("ETag", etag)  # type: ignore[attr-defined]
+            self.send_header("Cache-Control", "no-cache")  # type: ignore[attr-defined]
+            self.end_headers()  # type: ignore[attr-defined]
+            return
         accept_enc = self.headers.get("Accept-Encoding", "")  # type: ignore[attr-defined]
         if "gzip" in accept_enc:
             payload = _gzip.compress(body, compresslevel=1)
@@ -86,6 +122,8 @@ class _RangeMixin:
             self.send_header("Content-Length", str(len(payload)))  # type: ignore[attr-defined]
             self.send_header("Vary", "Accept-Encoding")  # type: ignore[attr-defined]
             self.send_header("Cache-Control", "no-cache")  # type: ignore[attr-defined]
+            if etag:
+                self.send_header("ETag", etag)  # type: ignore[attr-defined]
             self.end_headers()  # type: ignore[attr-defined]
             if not head_only:
                 self.wfile.write(payload)  # type: ignore[attr-defined]
@@ -94,6 +132,8 @@ class _RangeMixin:
             self.send_header("Content-Type", "application/json; charset=utf-8")  # type: ignore[attr-defined]
             self.send_header("Content-Length", str(len(body)))  # type: ignore[attr-defined]
             self.send_header("Cache-Control", "no-cache")  # type: ignore[attr-defined]
+            if etag:
+                self.send_header("ETag", etag)  # type: ignore[attr-defined]
             self.end_headers()  # type: ignore[attr-defined]
             if not head_only:
                 self.wfile.write(body)  # type: ignore[attr-defined]
@@ -228,6 +268,11 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._send(200, "application/json", f'{{"deleted":{n}}}'.encode())
         elif parts[:2] == ["api", "media"] and len(parts) == 4:
             ok = store.delete_media(parts[2], parts[3])
+            if ok:
+                cache_key = parts[2] + "\x00" + parts[3]
+                _thumb_cache.get(cache_key)  # touch to track, then evict
+                if cache_key in _thumb_cache._data:
+                    del _thumb_cache._data[cache_key]
             self._send(200, "application/json", f'{{"ok":{"true" if ok else "false"}}}'.encode())
         else:
             self._send(404, "text/plain", b"Not found")
@@ -265,6 +310,11 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_api_task_status()
         elif path == "/api/task/stream":
             self._serve_api_task_stream()
+        elif path.startswith("/api/media-meta/"):
+            self._serve_api_media_meta(
+                urllib.parse.unquote(path[len("/api/media-meta/"):].strip("/")),
+                head_only,
+            )
         elif path.startswith("/api/media/"):
             self._serve_api_media(path[len("/api/media/"):], head_only)
         elif path.startswith("/media/"):
@@ -282,6 +332,59 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
     def _serve_api_users(self, head_only: bool = False) -> None:
         import json as _json
         store = self.__class__.store
+        # Parse query string for pagination, sort, search
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        def _q(name: str, default: str = "") -> str:
+            v = qs.get(name, [default])
+            return (v[0] if v else default) or default
+        try:
+            offset = max(0, int(_q("offset", "0")))
+        except (ValueError, TypeError):
+            offset = 0
+        try:
+            limit = int(_q("limit", "0"))
+        except (ValueError, TypeError):
+            limit = 0
+        sort = _q("sort", "name")
+        if sort not in ("name", "count", "recent"):
+            sort = "name"
+        query = _q("q", "").strip()
+
+        # Paginated mode: limit > 0 → return {users, total, offset, limit}
+        if limit > 0:
+            limit = min(limit, 500)  # hard cap
+            users = store.list_users_paginated(
+                offset=offset, limit=limit, sort=sort, query=query
+            )
+            total = store.count_users(query=query)
+            result_users = []
+            for u in users:
+                preview = [
+                    {
+                        "f": m["filename"],
+                        "t": "video" if m["media_type"] in ("video", "animated_gif") else "image",
+                        "ht": int(m["has_thumb"]),
+                    }
+                    for m in u["preview"]
+                ]
+                result_users.append({
+                    "uid": u["user_id"],
+                    "display": u["display_name"] or u["screen_name"] or u["user_id"],
+                    "screen": u["screen_name"] or "",
+                    "count": u["media_count"],
+                    "latest": u.get("latest_at") or "",
+                    "preview": preview,
+                })
+            body = _json.dumps(
+                {"users": result_users, "total": total, "offset": offset, "limit": limit},
+                separators=(",", ":"),
+            ).encode("utf-8")
+            tag = _etag_json(body)
+            self._send_json(body, head_only=head_only, etag=tag)
+            return
+
+        # Legacy mode (no pagination): return flat list — kept for backward compat
         result = []
         for u in store.list_users_with_previews():
             preview = [
@@ -433,25 +536,77 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
 
     def _serve_api_media(self, tail: str, head_only: bool = False) -> None:
         import json as _json
-        uid = urllib.parse.unquote(tail.strip("/"))
+        # Parse path + query: tail looks like "{uid}" with optional ?offset=&limit=&type=&order=
+        parsed = urllib.parse.urlparse(self.path)
+        uid = urllib.parse.unquote(parsed.path[len("/api/media/"):].strip("/"))
+        if not uid:
+            self._send(400, "text/plain", b"Missing user_id")
+            return
+        qs = urllib.parse.parse_qs(parsed.query)
+        def _q(name: str, default: str = "") -> str:
+            v = qs.get(name, [default])
+            return (v[0] if v else default) or default
+        try:
+            offset = max(0, int(_q("offset", "0")))
+        except (ValueError, TypeError):
+            offset = 0
+        try:
+            limit = int(_q("limit", "0"))
+        except (ValueError, TypeError):
+            limit = 0
+        media_type = _q("type", "")
+        if media_type not in ("", "image", "video"):
+            media_type = ""
+        order = _q("order", "default")
+        if order not in ("default", "desc", "asc"):
+            order = "default"
+
+        store = self.__class__.store
+        from .gallery import _snowflake_ms
+
+        def _serialize(rows: list[dict]) -> list[dict]:
+            out = []
+            for m in rows:
+                t_norm = "video" if m["media_type"] in ("video", "animated_gif") else "image"
+                ts = _snowflake_ms(m["tweet_id"]) if m.get("tweet_id") else 0
+                item: dict = {"f": m["filename"], "t": t_norm}
+                if ts:
+                    item["ts"] = ts
+                if m.get("tweet_id"):
+                    item["tid"] = m["tweet_id"]
+                if m["has_thumb"]:
+                    item["ht"] = 1
+                out.append(item)
+            return out
+
+        # Paginated mode
+        if limit > 0:
+            limit = min(limit, 1000)
+            rows = store.list_media_paginated(
+                uid, offset=offset, limit=limit, media_type=media_type, order=order,
+            )
+            total = store.count_media(uid, media_type=media_type)
+            body = _json.dumps(
+                {"items": _serialize(rows), "total": total, "offset": offset, "limit": limit},
+                separators=(",", ":"),
+            ).encode("utf-8")
+            tag = _etag_json(body)
+            self._send_json(body, head_only=head_only, etag=tag)
+            return
+
+        # Legacy mode (full list) — kept for backward compat
+        rows = store.list_media_with_thumbs(uid)
+        body = _json.dumps(_serialize(rows), separators=(",", ":")).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_media_meta(self, uid: str, head_only: bool = False) -> None:
+        """Return aggregate counts for a user's media (used to populate filter tabs)."""
         if not uid:
             self._send(400, "text/plain", b"Missing user_id")
             return
         store = self.__class__.store
-        from .gallery import _snowflake_ms
-        result = []
-        for m in store.list_media_with_thumbs(uid):
-            t_norm = "video" if m["media_type"] in ("video", "animated_gif") else "image"
-            ts = _snowflake_ms(m["tweet_id"]) if m.get("tweet_id") else 0
-            item: dict = {"f": m["filename"], "t": t_norm}
-            if ts:
-                item["ts"] = ts
-            if m.get("tweet_id"):
-                item["tid"] = m["tweet_id"]
-            if m["has_thumb"]:
-                item["ht"] = 1
-            result.append(item)
-        body = _json.dumps(result, separators=(",", ":")).encode("utf-8")
+        meta = store.media_type_counts(uid)
+        body = _json.dumps(meta, separators=(",", ":")).encode("utf-8")
         self._send_json(body, head_only=head_only)
 
     def _serve_media(self, tail: str, head_only: bool = False) -> None:
@@ -497,10 +652,14 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self.send_header("Cache-Control", _MEDIA_CACHE_CONTROL)
             self.end_headers()
             return
-        data = self.__class__.store.get_thumb_blob(user_id, filename)
-        if not data:
-            self._send(404, "text/plain", b"Not found")
-            return
+        cache_key = user_id + "\x00" + filename
+        data = _thumb_cache.get(cache_key)
+        if data is None:
+            data = self.__class__.store.get_thumb_blob(user_id, filename)
+            if not data:
+                self._send(404, "text/plain", b"Not found")
+                return
+            _thumb_cache.put(cache_key, data)
         self.send_response(200)
         self.send_header("Content-Type", "image/jpeg")
         self.send_header("Content-Length", str(len(data)))
