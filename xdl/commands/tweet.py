@@ -39,10 +39,6 @@ def _parse_tweet_id(value: str) -> str:
 )
 @click.option("--output", default=None, help="Override output directory")
 @click.option(
-    "--folder", is_flag=True, default=False,
-    help="Use folder storage instead of single SQLite .db file",
-)
-@click.option(
     "--single", is_flag=True, default=True,
     help="Store in a single SQLite .db file (default)",
 )
@@ -55,7 +51,6 @@ def cmd_tweet(
     tweet_ids_or_urls: tuple[str, ...],
     ids_file: Optional[str],
     output: Optional[str],
-    folder: bool,
     single: bool,
     db: Optional[str],
     image_only: bool,
@@ -105,9 +100,8 @@ def cmd_tweet(
     if not tweet_ids:
         raise SystemExit(1)
 
-    storage_mode = "folder" if folder else None
     try:
-        asyncio.run(_run_tweets(tweet_ids, output, storage_mode, single, db, image_only, video_only))
+        asyncio.run(_run_tweets(tweet_ids, output, single, db, image_only, video_only))
     except RuntimeError as exc:
         console.print(f"\n[bold red]Error:[/bold red] {exc}")
         raise SystemExit(1)
@@ -116,7 +110,6 @@ def cmd_tweet(
 async def _run_tweets(
     tweet_ids: list[str],
     output_override: Optional[str],
-    storage_mode: Optional[str],
     single: bool,
     db_path: Optional[str],
     image_only: bool = False,
@@ -124,7 +117,7 @@ async def _run_tweets(
 ) -> None:
     cfg = _validated_config()
     headers = build_headers(cfg["auth_token"], cfg["ct0"], cfg["bearer_token"])
-    eff_mode = "sqlite" if single else (storage_mode or cfg.get("storage_mode", "folder"))
+    eff_mode = "sqlite"  # 文件夹模式已移除
 
     store = None
     if eff_mode == "sqlite":

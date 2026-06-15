@@ -30,10 +30,6 @@ from ._feed import FeedSpec, run_feed
     help="Your X username (skips auto-detection if get_me fails)"
 )
 @click.option(
-    "--folder", is_flag=True, default=False,
-    help="Use folder storage instead of single SQLite .db file"
-)
-@click.option(
     "--single", is_flag=True, default=True,
     help="Store everything in a single SQLite .db file (default)"
 )
@@ -56,15 +52,14 @@ from ._feed import FeedSpec, run_feed
               help="Only download tweets on or before DATE (YYYY-MM-DD)")
 def cmd_likes(
     output: Optional[str], limit: int, full: bool, me: Optional[str],
-    folder: bool, single: bool, db: Optional[str],
+    single: bool, db: Optional[str],
     scan_delay: Optional[float], debug: bool,
     image_only: bool, video_only: bool,
     since: Optional[str], until: Optional[str],
 ) -> None:
     """Download images/GIFs from your liked tweets.
 
-    Files are organised by original author: OUTPUT_DIR/{author_id}/  (--folder mode)
-    or stored in a single .db file  (default / --single).
+    Files are saved to a single .db file (--db required).
 
     On subsequent runs only new likes are fetched (incremental mode).
     Use --full to force a complete re-scan.
@@ -74,8 +69,7 @@ def cmd_likes(
         _check_media_filter(image_only, video_only)
         since_date = _parse_date_option(since) if since else None
         until_date = _parse_date_option(until) if until else None
-        storage_mode = "folder" if folder else None
-        asyncio.run(_run_likes(output, limit, full, me, storage_mode, single, db, scan_delay, debug, image_only, video_only, since_date, until_date))
+        asyncio.run(_run_likes(output, limit, full, me, single, db, scan_delay, debug, image_only, video_only, since_date, until_date))
     except RuntimeError as exc:
         console.print(f"\n[bold red]Error:[/bold red] {exc}")
         raise SystemExit(1)
@@ -84,7 +78,7 @@ def cmd_likes(
 async def _run_likes(
     output_override: Optional[str], limit: int, full: bool,
     me_username: Optional[str] = None,
-    storage_mode: Optional[str] = None, single: bool = True,
+    single: bool = True,
     db_path: Optional[str] = None,
     scan_delay: Optional[float] = None, debug: bool = False,
     image_only: bool = False,
@@ -118,7 +112,7 @@ async def _run_likes(
 
     await run_feed(
         output_override=output_override, limit=limit, full=full,
-        storage_mode=storage_mode, single=single, db_path=db_path,
+        single=single, db_path=db_path,
         scan_delay=scan_delay, debug=debug,
         image_only=image_only, video_only=video_only,
         since_date=since_date, until_date=until_date,

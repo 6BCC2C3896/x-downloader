@@ -135,6 +135,14 @@ class SQLiteStore:
                 CREATE INDEX IF NOT EXISTS idx_user_stats_latest
                     ON user_stats(latest_at);
 
+                CREATE TABLE IF NOT EXISTS image_embeddings (
+                    user_id   TEXT NOT NULL,
+                    filename  TEXT NOT NULL,
+                    embedding BLOB NOT NULL,
+                    PRIMARY KEY (user_id, filename)
+                );
+                CREATE INDEX IF NOT EXISTS idx_emb_user ON image_embeddings(user_id);
+
                 -- Auto-maintain user_stats on every media insert/delete so
                 -- read queries can stay O(1).
                 CREATE TRIGGER IF NOT EXISTS trg_user_stats_ins
@@ -508,9 +516,9 @@ class SQLiteStore:
             where += " AND m.media_type IN ('video','animated_gif')"
 
         if order == "desc":
-            order_sql = "m.id DESC"
+            order_sql = "CAST(m.tweet_id AS INTEGER) >> 22 DESC"
         elif order == "asc":
-            order_sql = "m.id ASC"
+            order_sql = "CAST(m.tweet_id AS INTEGER) >> 22 ASC"
         else:
             order_sql = "m.id"
 
@@ -719,6 +727,47 @@ class SQLiteStore:
 
     def delete(self, key: str) -> None:
         self.set(key, None)
+
+    # ------------------------------------------------------------------
+    # CLIP embeddings
+    # ------------------------------------------------------------------
+
+    def save_embedding(self, user_id: str, filename: str, embedding: bytes) -> None:
+        """保存 CLIP 向量。"""
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO image_embeddings (user_id, filename, embedding) VALUES (?, ?, ?)",
+                (user_id, filename, embedding),
+            )
+
+    def get_all_embeddings(self) -> list[dict]:
+        """获取所有已存储的向量。返回 [{user_id, filename, embedding}]。"""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT user_id, filename, embedding FROM image_embeddings"
+            ).fetchall()
+        return [{"user_id": r["user_id"], "filename": r["filename"], "embedding": r["embedding"]} for r in rows]
+
+    def compute_missing_embeddings(self) -> int:
+        """为所有没有向量的媒体（非视频）计算 CLIP 向量。返回新增数量。"""
+        from .clip_encoder import encode_image
+        count = 0
+        with self._conn() as conn:
+            rows = conn.execute("""
+                SELECT m.user_id, m.filename, m.data
+                FROM media m
+                LEFT JOIN image_embeddings e ON m.user_id = e.user_id AND m.filename = e.filename
+                WHERE e.user_id IS NULL AND m.media_type != 'video'
+            """).fetchall()
+            for row in rows:
+                emb = encode_image(row["data"])
+                if emb:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO image_embeddings (user_id, filename, embedding) VALUES (?, ?, ?)",
+                        (row["user_id"], row["filename"], emb),
+                    )
+                    count += 1
+        return count
 
     # ------------------------------------------------------------------
     # Merge

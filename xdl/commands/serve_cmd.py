@@ -10,9 +10,7 @@ import click
 def cmd_serve(path: str, port: int) -> None:
     """Start a local HTTP server to browse a gallery.
 
-    PATH can be:
-      - a .db file (SQLite mode) — images are served from the database
-      - a directory containing index.html (folder mode) — static file serving
+    PATH must be a .db file — images are served from the database.
     """
     from ..serve import serve
     serve(path, port=port)

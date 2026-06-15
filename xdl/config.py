@@ -44,6 +44,7 @@ DEFAULT_CONFIG: dict = {
     "storage_mode": "folder",  # "folder" | "sqlite"
     "db_path": "",             # path to .db file; empty = output_dir/x-gallery.db
     "scan_delay": 1.0,         # seconds to wait between API pages (anti-rate-limit)
+    "vector_mode": False,      # enable CLIP vector search (requires sentence-transformers)
 }
 
 
@@ -67,10 +68,16 @@ def load_config() -> dict:
         "output_dir": os.getenv("X_OUTPUT_DIR"),
         "concurrency": os.getenv("X_CONCURRENCY"),
         "proxy": os.getenv("X_PROXY"),
+        "vector_mode": os.getenv("X_VECTOR_MODE"),
     }
     for key, value in _env_overrides.items():
         if value is not None:
-            cfg[key] = int(value) if key == "concurrency" else value
+            if key == "concurrency":
+                cfg[key] = int(value)
+            elif key == "vector_mode":
+                cfg[key] = value.lower() in ("1", "true", "yes")
+            else:
+                cfg[key] = value
 
     return cfg
 

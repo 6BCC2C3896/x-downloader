@@ -1208,7 +1208,9 @@ document.addEventListener('keydown', function(e) {
     document.getElementById('search-input').focus();
   }
   if (e.key === 'Escape') {
-    if (document.getElementById('view-detail').style.display !== 'none') {
+    if (document.getElementById('search-overlay').style.display === 'flex') {
+      closeSearch();
+    } else if (document.getElementById('view-detail').style.display !== 'none') {
       showCards();
     }
   }
@@ -1278,7 +1280,13 @@ function _vsInit() {
 function _vsOnScroll() {
   if (_vsRafPending) return;
   _vsRafPending = true;
-  requestAnimationFrame(function() { _vsRafPending = false; _vsUpdate(); _mgScroll(); });
+  requestAnimationFrame(function() {
+    _vsRafPending = false;
+    _vsUpdate();
+    _mgScroll();
+    var btn = document.getElementById('scroll-top-btn');
+    if (btn) btn.classList.toggle('show', window.scrollY > 400);
+  });
 }
 
 function _vsOnResize() {
@@ -1982,3 +1990,162 @@ function _dlSetStatus(running, code) {
 }
 
 function dlRefreshGallery() { location.reload(); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   搜索 — CLIP 向量检索（文本和图片）
+   ═══════════════════════════════════════════════════════════════════════════ */
+var _searchTab = 'text';
+var _searchTimer = null;
+var _modelReady = false;
+
+function openSearch() {
+  document.getElementById('search-overlay').style.display = 'flex';
+  document.getElementById('search-text-input').value = '';
+  document.getElementById('search-results').innerHTML = '';
+  document.getElementById('search-preview').style.display = 'none';
+  document.getElementById('search-drop-zone').style.display = '';
+  document.getElementById('search-file-input').value = '';
+  document.getElementById('search-text-input').disabled = true;
+  setTimeout(function() { document.getElementById('search-text-input').focus(); }, 100);
+  if (!_modelReady) _warmupModel();
+}
+
+function closeSearch() {
+  document.getElementById('search-overlay').style.display = 'none';
+}
+
+function _warmupModel() {
+  document.getElementById('search-results').innerHTML =
+    '<div id="search-loading"><div class="search-spinner"></div>正在加载搜索模型，首次约需 5-10 秒…</div>';
+  fetch('/api/warmup-model')
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data.status === 'disabled') {
+        _modelReady = false;
+        document.getElementById('search-results').innerHTML =
+          '<div style="padding:60px 20px;text-align:center;color:#7A7164;font-size:14px;line-height:1.8">' +
+          '搜索功能未启用<br><span style="font-size:12px;color:#4A4035">在配置文件中设置 <code style="background:rgba(201,168,76,.1);padding:2px 6px;border-radius:4px;color:#C9A84C">"vector_mode": true</code> 以启用</span></div>';
+        return;
+      }
+      _modelReady = true;
+      document.getElementById('search-text-input').disabled = false;
+      document.getElementById('search-results').innerHTML = '';
+      document.getElementById('search-text-input').focus();
+    })
+    .catch(function() {
+      document.getElementById('search-results').innerHTML =
+        '<div style="padding:40px;text-align:center;color:#C43535">模型加载失败，请刷新页面重试</div>';
+    });
+}
+
+function switchSearchTab(tab) {
+  _searchTab = tab;
+  document.querySelectorAll('#search-tabs .st').forEach(function(b) {
+    b.classList.toggle('active', b.dataset.st === tab);
+  });
+  document.getElementById('search-text-panel').style.display = tab === 'text' ? '' : 'none';
+  document.getElementById('search-image-panel').style.display = tab === 'image' ? '' : 'none';
+  document.getElementById('search-results').innerHTML = '';
+}
+
+function onSearchInput(q) {
+  if (!_modelReady) return;
+  if (_searchTimer) clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(function() {
+    _searchTimer = null;
+    q = q.trim();
+    if (!q) { document.getElementById('search-results').innerHTML = ''; return; }
+    _showSearchLoading();
+    fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=100')
+      .then(function(r) { return r.json(); })
+      .then(function(data) { _renderSearchResults(data.items || []); })
+      .catch(function() { _showSearchError(); });
+  }, 400);
+}
+
+function onSearchImageSelect(input) {
+  var file = input.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var preview = document.getElementById('search-preview');
+    preview.src = e.target.result;
+    preview.style.display = 'block';
+    document.getElementById('search-drop-zone').style.display = 'none';
+    _searchByImage(file);
+  };
+  reader.readAsDataURL(file);
+}
+
+function _searchByImage(file) {
+  if (!_modelReady) return;
+  _showSearchLoading();
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/search-image?limit=100', true);
+  xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+  xhr.timeout = 120000;
+  xhr.onload = function() {
+    if (xhr.status === 200) {
+      try {
+        var data = JSON.parse(xhr.responseText);
+        _renderSearchResults(data.items || []);
+      } catch(e) { _showSearchError('解析响应失败'); }
+    } else {
+      try {
+        var err = JSON.parse(xhr.responseText);
+        _showSearchError(err.error || '搜索失败 (' + xhr.status + ')');
+      } catch(e) { _showSearchError('搜索失败 (' + xhr.status + ')'); }
+    }
+  };
+  xhr.onerror = function() { _showSearchError('网络错误，请重试'); };
+  xhr.ontimeout = function() { _showSearchError('搜索超时，请稍后重试'); };
+  xhr.send(file);
+}
+
+function _showSearchLoading() {
+  document.getElementById('search-results').innerHTML =
+    '<div id="search-loading"><div class="search-spinner"></div>搜索中…</div>';
+}
+
+function _showSearchError(msg) {
+  document.getElementById('search-results').innerHTML =
+    '<div style="padding:40px;text-align:center;color:#C43535">' + (msg || '搜索失败') + '</div>';
+}
+
+function _renderSearchResults(items) {
+  var el = document.getElementById('search-results');
+  if (items.length === 0) {
+    el.innerHTML = '<div style="padding:40px;text-align:center;color:#7A7164">没有找到结果</div>';
+    return;
+  }
+  var html = '<div class="media-grid">';
+  items.forEach(function(item) {
+    var u = {uid: item.uid};
+    var thumbPath = _tpath(u, item.f);
+    if (!thumbPath || !_THUMB_BASE) thumbPath = _mpath(u, item.f);
+    var score = item.score ? Math.round(item.score * 100) : '';
+    html += '<div class="media-item" onclick="openSearchResult(' + _hesc(JSON.stringify(JSON.stringify(item))) + ')">';
+    html += '<img src="' + thumbPath + '" loading="lazy" alt="' + _hesc(item.f) + '">';
+    if (item.t === 'video') html += '<div class="play-ov"></div>';
+    if (score) {
+      html += '<span class="media-item-date" style="opacity:1">相关度 ' + score + '%</span>';
+    }
+    html += '</div>';
+  });
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+function openSearchResult(jsonStr) {
+  var item = JSON.parse(jsonStr);
+  closeSearch();
+  var u = _visibleUsers.find(function(v) { return v.uid === item.uid; });
+  if (!u && _API_MODE) {
+    _showUserByUid(item.uid, false);
+    return;
+  }
+  if (u) {
+    var idx = _visibleUsers.indexOf(u);
+    showUser(idx, false);
+  }
+}

@@ -18,12 +18,13 @@ from .commands.tweet import cmd_tweet
 from .commands.doctor import cmd_doctor
 from .commands.gallery_cmd import cmd_gallery
 from .commands.serve_cmd import cmd_serve
-from .commands.convert import cmd_convert
 from .commands.stats import cmd_stats, cmd_rebuild_stats
 from .commands.thumbs import cmd_thumbs
 from .commands.archive import cmd_import_archive
 from .commands.merge_db import cmd_merge_db
 from .commands.update_ids import cmd_update_ids
+from .commands.compute_embeddings import cmd_compute_embeddings
+from .commands.export import cmd_export
 
 
 @click.group()
@@ -38,13 +39,14 @@ cli.add_command(cmd_tweet)
 cli.add_command(cmd_doctor)
 cli.add_command(cmd_gallery)
 cli.add_command(cmd_serve)
-cli.add_command(cmd_convert)
 cli.add_command(cmd_stats)
 cli.add_command(cmd_rebuild_stats)
 cli.add_command(cmd_thumbs)
 cli.add_command(cmd_import_archive)
 cli.add_command(cmd_merge_db)
 cli.add_command(cmd_update_ids)
+cli.add_command(cmd_compute_embeddings)
+cli.add_command(cmd_export)
 
 
 def main() -> None:

@@ -256,6 +256,10 @@ def _capture_auth_via_cdp() -> dict[str, str]:
         'Example: --query-id "UserByScreenName=abc123"'
     ),
 )
+@click.option(
+    "--vector-mode", "vector_mode", default=None, type=click.Choice(["on", "off"]),
+    help="Enable/disable CLIP vector search (requires sentence-transformers)"
+)
 def cmd_config(
     login: bool,
     auth_token: Optional[str],
@@ -265,6 +269,7 @@ def cmd_config(
     bearer_token: Optional[str],
     proxy: Optional[str],
     query_ids_raw: tuple,
+    vector_mode: Optional[str],
 ) -> None:
     """Save credentials and settings to ~/.x-downloader/config.json."""
     cfg = load_config()
@@ -274,7 +279,7 @@ def cmd_config(
             captured = _capture_auth_via_cdp()
             auth_token = captured["auth_token"]
             ct0 = captured["ct0"]
-            console.print("[green]✓ auth_token and ct0 captured successfully.[/green]")
+            console.print("[green]+ auth_token and ct0 captured successfully.[/green]")
         except RuntimeError as exc:
             console.print(f"[bold red]Login capture failed:[/bold red] {exc}")
             raise SystemExit(1)
@@ -297,12 +302,16 @@ def cmd_config(
             if "=" in item:
                 name, qid = item.split("=", 1)
                 qids[name.strip()] = qid.strip()
-                console.print(f"[green]✓ Query ID updated:[/green] {name.strip()} = {qid.strip()}")
+                console.print(f"[green]+ Query ID updated:[/green] {name.strip()} = {qid.strip()}")
             else:
                 console.print(f"[yellow]Skipping invalid --query-id (expected NAME=ID): {item}[/yellow]")
         cfg["query_ids"] = qids
+    if vector_mode is not None:
+        cfg["vector_mode"] = vector_mode == "on"
+        status = "enabled" if cfg["vector_mode"] else "disabled"
+        console.print(f"[green]Vector search {status}[/green]")
     save_config(cfg)
     console.print(
-        f"[green]✓ Config saved![/green]\n"
+        f"[green]+ Config saved![/green]\n"
         f"Config path: [dim]{get_config_path()}[/dim]"
     )

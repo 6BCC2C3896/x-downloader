@@ -34,6 +34,7 @@ __GALLERY_CSS__
     <span class="sort-divider">|</span>
     <button class="ft" id="user-sel-toggle" onclick="toggleUserSelMode()">多选</button>
   </span>
+  <button class="ft" id="search-btn" onclick="openSearch()" title="搜索媒体">搜索</button>
   <button class="ft" id="dl-btn" onclick="toggleDlPanel()" title="下载/更新">&#8681; 更新</button>
   <button class="ft" id="dl-gallery-refresh-btn" onclick="dlRefreshGallery()" title="刷新画廊" style="display:none">&#8635; 刷新</button>
   <span class="meta" id="topbar-meta">__META_TEXT__</span>
@@ -53,8 +54,8 @@ __GALLERY_CSS__
       <button class="ft" data-f="video" onclick="setFilter('video')">视频</button>
       <span class="sort-divider">|</span>
       <button class="st active" data-s="default" onclick="setSort('default')">默认</button>
-      <button class="st" data-s="desc" onclick="setSort('desc')">最新</button>
-      <button class="st" data-s="asc" onclick="setSort('asc')">最早</button>
+      <button class="st" data-s="desc" onclick="setSort('desc')">最新发布</button>
+      <button class="st" data-s="asc" onclick="setSort('asc')">最早发布</button>
       <span class="sort-divider">|</span>
       <button class="ft" id="sel-toggle" onclick="toggleSelMode()">多选</button>
       <span class="sort-divider" id="fav-layout-div" style="display:none">|</span>
@@ -66,6 +67,32 @@ __GALLERY_CSS__
   </div>
   <div class="media-grid" id="media-grid"></div>
   <div id="fav-groups" style="display:none"></div>
+</div>
+
+<!-- 搜索浮层 -->
+<div id="search-overlay" style="display:none">
+  <div id="search-panel">
+    <div id="search-header">
+      <span id="search-title">搜索媒体</span>
+      <button id="search-close" onclick="closeSearch()">&#x2715;</button>
+    </div>
+    <div id="search-tabs">
+      <button class="st active" data-st="text" onclick="switchSearchTab('text')">文搜图</button>
+      <button class="st" data-st="image" onclick="switchSearchTab('image')">以图搜图</button>
+    </div>
+    <div id="search-text-panel">
+      <input type="search" id="search-text-input" placeholder="输入关键词搜索图片…" oninput="onSearchInput(this.value)">
+    </div>
+    <div id="search-image-panel" style="display:none">
+      <div id="search-drop-zone" onclick="document.getElementById('search-file-input').click()">
+        <span id="search-drop-icon">&#8681;</span>
+        <span id="search-drop-text">点击或拖拽图片到此处</span>
+        <input type="file" id="search-file-input" accept="image/*" style="display:none" onchange="onSearchImageSelect(this)">
+      </div>
+      <img id="search-preview" style="display:none" alt="preview">
+    </div>
+    <div id="search-results"></div>
+  </div>
 </div>
 
 <!-- Context menu -->
@@ -99,6 +126,9 @@ __GALLERY_CSS__
   <span id="sel-count">已选 0 项</span>
   <button id="sel-del-btn" onclick="deleteSelectedDispatch()" disabled>删除选中</button>
 </div>
+
+<!-- Scroll to top -->
+<button id="scroll-top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})">&#8593;</button>
 
 <!-- Lightbox -->
 <div id="lightbox" onclick="lbClose()">

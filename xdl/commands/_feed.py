@@ -66,7 +66,6 @@ async def run_feed(
     output_override: Optional[str],
     limit: int,
     full: bool,
-    storage_mode: Optional[str],
     single: bool,
     db_path: Optional[str],
     scan_delay: Optional[float],
@@ -79,7 +78,7 @@ async def run_feed(
 ) -> None:
     cfg = _validated_config()
     headers = build_headers(cfg["auth_token"], cfg["ct0"], cfg["bearer_token"])
-    eff_mode = "sqlite" if single else (storage_mode or cfg.get("storage_mode", "folder"))
+    eff_mode = "sqlite"  # 文件夹模式已移除
 
     store = None
     if eff_mode == "sqlite":

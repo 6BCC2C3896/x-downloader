@@ -156,6 +156,17 @@ async def download_one(
     # Runs outside the semaphore so it doesn't throttle concurrent downloads.
     if store is not None and data is not None:
         thumb_ok = await _generate_thumb(store, item, data)
+        # Auto-compute CLIP embedding for non-video files when vector_mode is enabled.
+        if item.media_type != "video":
+            try:
+                from ._helpers import _validated_config
+                if _validated_config().get("vector_mode"):
+                    from .clip_encoder import encode_image
+                    emb = encode_image(data)
+                    if emb:
+                        store.save_embedding(item.author_id, item.filename, emb)
+            except Exception:
+                pass
         return True, False, thumb_ok
 
     return True, False, False

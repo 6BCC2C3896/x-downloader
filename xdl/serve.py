@@ -293,6 +293,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         if path == "/api/task/start":
             self._handle_task_start()
+        elif path == "/api/search-image":
+            self._serve_api_search_image(head_only=False)
         else:
             self._send(404, "text/plain", b"Not found")
 
@@ -321,12 +323,20 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_media(path[len("/media/"):], head_only)
         elif path.startswith("/thumb/"):
             self._serve_thumb(path[len("/thumb/"):], head_only)
+        elif path == "/api/search":
+            self._serve_api_search(head_only)
+        elif path == "/api/search-image":
+            self._serve_api_search_image(head_only)
+        elif path == "/api/compute-embeddings":
+            self._serve_api_compute_embeddings(head_only)
+        elif path == "/api/warmup-model":
+            self._serve_api_warmup_model(head_only)
         else:
             self._send(404, "text/plain", b"Not found")
 
     def _serve_gallery(self, head_only: bool = False) -> None:
         from .gallery import build_gallery_html
-        html = build_gallery_html([], media_base="/media", thumb_base="/thumb", api_mode=True)
+        html = build_gallery_html()
         self._send(200, "text/html; charset=utf-8", html.encode("utf-8"), head_only=head_only)
 
     def _serve_api_users(self, head_only: bool = False) -> None:
@@ -669,6 +679,158 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         if not head_only:
             self.wfile.write(data)
 
+    # ------------------------------------------------------------------
+    # Search endpoints (CLIP vector search)
+    # ------------------------------------------------------------------
+
+    def _serve_api_search(self, head_only: bool = False) -> None:
+        """文本搜索 — 用 CLIP 编码文本，与所有向量做余弦相似度排序。"""
+        from ._helpers import _validated_config
+        if not _validated_config().get("vector_mode"):
+            self._send(400, "application/json", b'{"error":"vector_mode not enabled in config"}')
+            return
+
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = (qs.get("q", [""])[0] or "").strip()
+            limit_s = qs.get("limit", ["100"])[0]
+            try:
+                limit = min(int(limit_s), 500)
+            except ValueError:
+                limit = 100
+
+            if not q:
+                self._send_json(b'{"items":[]}', head_only=head_only)
+                return
+
+            store = self.__class__.store
+            from .clip_encoder import encode_text, cosine_similarity
+            from .gallery import _snowflake_ms
+
+            query_vec = encode_text(q)
+            all_embs = store.get_all_embeddings()
+            results = []
+            for e in all_embs:
+                sim = cosine_similarity(query_vec, e["embedding"])
+                results.append({"user_id": e["user_id"], "filename": e["filename"], "score": sim})
+            results.sort(key=lambda x: x["score"], reverse=True)
+            results = results[:limit]
+
+            items = []
+            with store._conn() as conn:
+                for r in results:
+                    row = conn.execute(
+                        "SELECT media_type, tweet_id FROM media WHERE user_id=? AND filename=?",
+                        (r["user_id"], r["filename"]),
+                    ).fetchone()
+                    if not row:
+                        continue
+                    t_norm = "video" if row["media_type"] in ("video", "animated_gif") else "image"
+                    ts = _snowflake_ms(row["tweet_id"]) if row["tweet_id"] else 0
+                    item = {"f": r["filename"], "t": t_norm, "uid": r["user_id"], "score": round(r["score"], 4)}
+                    if ts:
+                        item["ts"] = ts
+                    if row["tweet_id"]:
+                        item["tid"] = row["tweet_id"]
+                    items.append(item)
+
+            body = _json.dumps({"items": items, "query": q}, separators=(",", ":")).encode("utf-8")
+            tag = _etag_json(body)
+            self._send_json(body, head_only=head_only, etag=tag)
+        except Exception as exc:
+            try:
+                err = _json.dumps({"error": str(exc)}).encode()
+                self._send(500, "application/json", err)
+            except Exception:
+                pass
+
+    def _serve_api_search_image(self, head_only: bool = False) -> None:
+        """以图搜图 — 用 CLIP 编码上传图片，与所有向量做余弦相似度排序。"""
+        from ._helpers import _validated_config
+        if not _validated_config().get("vector_mode"):
+            self._send(400, "application/json", b'{"error":"vector_mode not enabled in config"}')
+            return
+
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            limit_s = qs.get("limit", ["100"])[0]
+            try:
+                limit = min(int(limit_s), 500)
+            except ValueError:
+                limit = 100
+
+            length = int(self.headers.get("Content-Length", 0))
+            if length == 0:
+                self._send(400, "application/json", b'{"error":"no image data"}')
+                return
+
+            raw = self.rfile.read(length)
+            store = self.__class__.store
+            from .clip_encoder import encode_image, cosine_similarity
+            from .gallery import _snowflake_ms
+
+            query_vec = encode_image(raw)
+            if not query_vec:
+                self._send(400, "application/json", b'{"error":"could not encode image"}')
+                return
+
+            all_embs = store.get_all_embeddings()
+            results = []
+            for e in all_embs:
+                sim = cosine_similarity(query_vec, e["embedding"])
+                results.append({"user_id": e["user_id"], "filename": e["filename"], "score": sim})
+            results.sort(key=lambda x: x["score"], reverse=True)
+            results = results[:limit]
+
+            items = []
+            with store._conn() as conn:
+                for r in results:
+                    row = conn.execute(
+                        "SELECT media_type, tweet_id FROM media WHERE user_id=? AND filename=?",
+                        (r["user_id"], r["filename"]),
+                    ).fetchone()
+                    if not row:
+                        continue
+                    t_norm = "video" if row["media_type"] in ("video", "animated_gif") else "image"
+                    ts = _snowflake_ms(row["tweet_id"]) if row["tweet_id"] else 0
+                    item = {"f": r["filename"], "t": t_norm, "uid": r["user_id"], "score": round(r["score"], 4)}
+                    if ts:
+                        item["ts"] = ts
+                    if row["tweet_id"]:
+                        item["tid"] = row["tweet_id"]
+                    items.append(item)
+
+            body = _json.dumps({"items": items}, separators=(",", ":")).encode("utf-8")
+            tag = _etag_json(body)
+            self._send_json(body, head_only=head_only, etag=tag)
+        except Exception as exc:
+            try:
+                err = _json.dumps({"error": str(exc)}).encode()
+                self._send(500, "application/json", err)
+            except Exception:
+                pass
+
+    def _serve_api_compute_embeddings(self, head_only: bool = False) -> None:
+        """为所有未计算向量的图片计算 CLIP 向量。"""
+        store = self.__class__.store
+        count = store.compute_missing_embeddings()
+        body = _json.dumps({"computed": count}, separators=(",", ":")).encode()
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_warmup_model(self, head_only: bool = False) -> None:
+        """预热 CLIP 模型（首次加载约需几秒）。"""
+        from ._helpers import _validated_config
+        if not _validated_config().get("vector_mode"):
+            body = _json.dumps({"status": "disabled"}, separators=(",", ":")).encode()
+            self._send_json(body, head_only=head_only)
+            return
+        from .clip_encoder import encode_text
+        encode_text("预热")
+        body = _json.dumps({"status": "ready"}, separators=(",", ":")).encode()
+        self._send_json(body, head_only=head_only)
+
 
 def _build_task_argv(cmd: str, db_path: str, args: dict) -> list[str]:
     """Build a subprocess argv list for the requested download command."""
@@ -757,50 +919,6 @@ def _make_sqlite_handler(store: "SQLiteStore") -> type:
 
 
 # ---------------------------------------------------------------------------
-# Static folder handler
-# ---------------------------------------------------------------------------
-
-class _FolderHandler(_RangeMixin, BaseHTTPRequestHandler):
-    """Serve files from a directory (folder-mode gallery)."""
-
-    root: Path  # injected
-
-    def log_message(self, fmt: str, *args) -> None:  # type: ignore[override]
-        pass
-
-    def do_GET(self) -> None:  # noqa: N802
-        self._handle(head_only=False)
-
-    def do_HEAD(self) -> None:  # noqa: N802
-        self._handle(head_only=True)
-
-    def _handle(self, head_only: bool = False) -> None:
-        parsed = urllib.parse.urlparse(self.path)
-        rel = urllib.parse.unquote(parsed.path).lstrip("/") or "index.html"
-        target = (self.__class__.root / rel).resolve()
-        # Safety: ensure the resolved path is within root
-        try:
-            target.relative_to(self.__class__.root.resolve())
-        except ValueError:
-            self.send_response(403)
-            self.end_headers()
-            return
-
-        if not target.is_file():
-            self.send_response(404)
-            self.end_headers()
-            return
-
-        data = target.read_bytes()
-        ctype = _guess_ctype(target.name)
-        self._send_media(ctype, data, head_only=head_only)
-
-
-def _make_folder_handler(root: Path) -> type:
-    return type("_BoundFolderHandler", (_FolderHandler,), {"root": root})
-
-
-# ---------------------------------------------------------------------------
 # Quiet server — suppresses client-disconnect tracebacks
 # ---------------------------------------------------------------------------
 
@@ -825,28 +943,22 @@ class _QuietServer(ThreadingHTTPServer):
 # ---------------------------------------------------------------------------
 
 def serve(path: str, port: int = 0) -> None:
-    """
-    Start the gallery HTTP server.
+    """Start the gallery HTTP server.
 
-    *path*  — either a ``.db`` file (SQLite mode) or a directory (folder mode).
+    *path*  — a ``.db`` file.
     *port*  — 0 = let OS pick a free port (default).
     """
     target = Path(path).expanduser().resolve()
 
-    if target.suffix == ".db":
-        from .store import SQLiteStore
-        store = SQLiteStore(target)
-        handler_cls = _make_sqlite_handler(store)
-        label = f"SQLite: {target.name}"
-    elif target.is_dir():
-        if not (target / "index.html").exists():
-            console.print(f"[red]No index.html found in {target}[/red]")
-            return
-        handler_cls = _make_folder_handler(target)
-        label = f"folder: {target}"
-    else:
-        console.print(f"[red]Path must be a .db file or a directory: {target}[/red]")
+    if target.suffix != ".db":
+        console.print(f"[red]路径必须是 .db 文件：{target}[/red]")
+        console.print("[dim]文件夹模式已不再支持。使用 xdl export 将 DB 转换为文件夹。[/dim]")
         return
+
+    from .store import SQLiteStore
+    store = SQLiteStore(target)
+    handler_cls = _make_sqlite_handler(store)
+    label = f"SQLite: {target.name}"
 
     server = _QuietServer(("127.0.0.1", port), handler_cls)
     actual_port = server.server_address[1]
