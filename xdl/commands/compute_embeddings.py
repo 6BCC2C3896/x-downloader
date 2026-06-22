@@ -18,6 +18,12 @@ def cmd_compute_embeddings(db_path: str) -> None:
     db = Path(db_path).expanduser().resolve()
     store = SQLiteStore(db)
 
+    missing = store.count_missing_embeddings()
+    if missing == 0:
+        store.close_all()
+        console.print("[yellow]所有图片已有向量，无需计算。[/yellow]")
+        return
+
     console.print("[cyan]正在加载中文 CLIP 模型…[/cyan]")
     from ..clip_encoder import encode_text
     encode_text("预热")

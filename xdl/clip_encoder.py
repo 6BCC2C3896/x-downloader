@@ -17,6 +17,9 @@ import numpy as np
 if not os.environ.get("HF_ENDPOINT"):
     os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 
+# 禁用 transformers 后台 safetensors 自动转换线程，避免每次加载都联网请求
+os.environ["HF_HUB_DISABLE_AUTO_CONVERSION"] = "1"
+
 _MODEL_NAME = "OFA-Sys/chinese-clip-vit-base-patch16"
 _model = None
 _model_lock = threading.Lock()

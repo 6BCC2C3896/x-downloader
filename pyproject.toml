@@ -46,4 +46,4 @@ where = ["."]
 include = ["xdl*"]
 
 [tool.setuptools.package-data]
-xdl = ["static/*"]
+xdl = ["static/*", "static/dist/*", "static/dist/assets/*"]

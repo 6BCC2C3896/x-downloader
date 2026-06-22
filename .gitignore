@@ -33,3 +33,4 @@ config.json
 Thumbs.db
 
 .*/
+frontend/node_modules/

@@ -132,7 +132,7 @@ function _showFavPillToast(u, item, added) {
 
   cardEl.style.display = 'none'; cardEl.style.opacity = '';
   pillEl.style.display = 'flex'; pillEl.style.opacity = '0';
-  box.style.transition = 'none';
+  box.style.display = 'flex'; box.style.transition = 'none';
   box.style.height = ''; box.style.borderRadius = '28px';
   toast.classList.remove('toast-in');
   toast.style.transition = ''; toast.style.transform = ''; toast.style.opacity = '';
@@ -317,9 +317,9 @@ function _confirmDelete(onConfirm) {
   var cardEl = document.getElementById('toast-card');
   var pillEl = document.getElementById('toast-pill');
   toast.classList.remove('toast-in');
-  box.style.transition = 'none';
+  box.style.display = 'block'; box.style.transition = 'none';
   box.style.height = ''; box.style.borderRadius = '20px';
-  cardEl.style.opacity = '1'; cardEl.style.pointerEvents = ''; cardEl.style.display = 'flex';
+  cardEl.style.display = 'flex'; cardEl.style.opacity = '1'; cardEl.style.pointerEvents = '';
   pillEl.style.display = 'none'; pillEl.style.opacity = '1';
   toast.style.transition = ''; toast.style.transform = ''; toast.style.opacity = '';
   void toast.offsetWidth;
@@ -340,6 +340,7 @@ function _toUndo(thumbHtml, label, msg, onUndo, onCommit) {
   var cardEl = document.getElementById('toast-card');
   var pillEl = document.getElementById('toast-pill');
   var startH = box.offsetHeight;
+  box.style.display = 'block';
   box.style.height = startH + 'px';
   cardEl.style.transition = 'opacity 0.12s ease-out';
   cardEl.style.opacity = '0';
@@ -350,6 +351,7 @@ function _toUndo(thumbHtml, label, msg, onUndo, onCommit) {
     pillEl.style.display = 'none'; pillEl.style.visibility = '';
     cardEl.style.display = 'none';
     pillEl.style.display = 'flex'; pillEl.style.opacity = '0';
+    box.style.display = 'flex';
     box.style.transition = 'height 0.38s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.3s ease';
     box.style.height = targetH + 'px';
     box.style.borderRadius = '28px';
@@ -1443,16 +1445,16 @@ function _vsCard(idx) {
   thumbs._vsUser = u;
   if (!thumbs._vsLoaded) _vsThumbObs.observe(thumbs);
 
-  var infoText = document.createElement('div');
-  infoText.className = 'card-info-text';
-  infoText.innerHTML = '<span class="card-name">' + _hesc(u.display) + '</span>'
-    + (u.screen ? '<span class="card-handle">@' + _hesc(u.screen) + '</span>' : '');
-  var badge = document.createElement('span');
-  badge.className = 'card-count';
-  badge.textContent = _countFiles(u) + ' 张';
-  var info = document.createElement('div');
-  info.className = 'card-info';
-  info.appendChild(infoText); info.appendChild(badge);
+   var infoText = document.createElement('div');
+   infoText.className = 'card-info-text';
+   infoText.innerHTML = '<span class="card-name">' + _hesc(u.display) + '</span>'
+     + (u.screen ? '<a class="card-handle" href="https://x.com/' + encodeURIComponent(u.screen) + '" target="_blank" rel="noopener">@' + _hesc(u.screen) + '</a>' : '');
+   var badge = document.createElement('span');
+   badge.className = 'card-count';
+   badge.textContent = _countFiles(u) + ' 张';
+   var info = document.createElement('div');
+   info.className = 'card-info';
+   info.appendChild(infoText); info.appendChild(badge);
 
   card.appendChild(thumbs); card.appendChild(info);
   card.oncontextmenu = (function(u) {

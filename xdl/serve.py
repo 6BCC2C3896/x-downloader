@@ -304,6 +304,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
 
         if path in ("/", "/index.html"):
             self._serve_gallery(head_only)
+        elif path.startswith("/assets/"):
+            self._serve_static_asset(path[len("/assets/"):], head_only)
         elif path == "/api/users":
             self._serve_api_users(head_only)
         elif path == "/api/favorites":
@@ -335,9 +337,24 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"Not found")
 
     def _serve_gallery(self, head_only: bool = False) -> None:
-        from .gallery import build_gallery_html
-        html = build_gallery_html()
+        from importlib import resources as _resources
+        dist_index = _resources.files("xdl") / "static" / "dist" / "index.html"
+        if dist_index.is_file():
+            html = dist_index.read_text(encoding="utf-8")
+        else:
+            from .gallery import build_gallery_html
+            html = build_gallery_html()
         self._send(200, "text/html; charset=utf-8", html.encode("utf-8"), head_only=head_only)
+
+    def _serve_static_asset(self, name: str, head_only: bool = False) -> None:
+        from importlib import resources as _resources
+        f = _resources.files("xdl") / "static" / "dist" / "assets" / name
+        if not f.is_file():
+            self._send(404, "text/plain", b"Not found")
+            return
+        data = f.read_bytes()
+        ctype = _guess_ctype(name)
+        self._send(200, ctype, data, head_only=head_only)
 
     def _serve_api_users(self, head_only: bool = False) -> None:
         import json as _json

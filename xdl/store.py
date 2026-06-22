@@ -316,7 +316,7 @@ class SQLiteStore:
                 SELECT user_id, filename, media_type, has_thumb FROM (
                     SELECT m.user_id, m.filename, m.media_type,
                            CASE WHEN t.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb,
-                           ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY m.id) AS rn
+                           ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY m.id DESC) AS rn
                     FROM media m
                     LEFT JOIN thumbnails t
                            ON t.user_id = m.user_id AND t.filename = m.filename
@@ -422,7 +422,7 @@ class SQLiteStore:
                 SELECT user_id, filename, media_type, has_thumb FROM (
                     SELECT m.user_id, m.filename, m.media_type,
                            CASE WHEN t.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb,
-                           ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY m.id) AS rn
+                           ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY m.id DESC) AS rn
                     FROM media m
                     LEFT JOIN thumbnails t
                            ON t.user_id = m.user_id AND t.filename = m.filename
@@ -505,8 +505,8 @@ class SQLiteStore:
         """Paginated media for a single user with thumbnail flag.
 
         *media_type* ∈ {'', 'image', 'video'} (empty = all)
-        *order* ∈ {'default', 'desc', 'asc'} — default = insertion order (m.id ASC)
-                  desc/asc sort by tweet_id (snowflake = chronological)
+        *order* ∈ {'default', 'desc', 'asc'} — default = insertion order (m.id DESC,
+                  newest downloaded first); desc/asc sort by tweet_id (snowflake = chronological)
         """
         where = "WHERE m.user_id = ?"
         params: list = [user_id]
@@ -520,7 +520,7 @@ class SQLiteStore:
         elif order == "asc":
             order_sql = "CAST(m.tweet_id AS INTEGER) >> 22 ASC"
         else:
-            order_sql = "m.id"
+            order_sql = "m.id DESC"
 
         sql = f"""
             SELECT m.filename, m.media_type, m.tweet_id,
@@ -575,7 +575,7 @@ class SQLiteStore:
                 LEFT JOIN thumbnails t
                        ON t.user_id = m.user_id AND t.filename = m.filename
                 WHERE m.user_id = ?
-                ORDER BY m.id
+                ORDER BY m.id DESC
                 LIMIT ?
                 """,
                 (user_id, limit),
@@ -747,6 +747,17 @@ class SQLiteStore:
                 "SELECT user_id, filename, embedding FROM image_embeddings"
             ).fetchall()
         return [{"user_id": r["user_id"], "filename": r["filename"], "embedding": r["embedding"]} for r in rows]
+
+    def count_missing_embeddings(self) -> int:
+        """统计还有多少媒体（非视频）没有计算 CLIP 向量。"""
+        with self._conn() as conn:
+            row = conn.execute("""
+                SELECT COUNT(*) AS n
+                FROM media m
+                LEFT JOIN image_embeddings e ON m.user_id = e.user_id AND m.filename = e.filename
+                WHERE e.user_id IS NULL AND m.media_type != 'video'
+            """).fetchone()
+        return int(row["n"]) if row else 0
 
     def compute_missing_embeddings(self) -> int:
         """为所有没有向量的媒体（非视频）计算 CLIP 向量。返回新增数量。"""
