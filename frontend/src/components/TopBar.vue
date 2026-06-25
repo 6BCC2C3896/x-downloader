@@ -20,6 +20,7 @@
       <button class="ft" @click="store.toggleUserSelMode()">多选</button>
     </span>
     <button class="ft" @click="$router.push('/search')" title="高级搜索">高级搜索</button>
+    <button class="ft" @click="$router.push('/dedupe')" title="重复检测">去重</button>
     <button class="ft" style="display:inline-flex" @click="store.toggleDlPanel()" title="下载/更新">&#8681; 更新</button>
     <button v-if="store.dlExitCode === 0" class="ft" @click="location.reload()" title="刷新画廊">&#8635; 刷新</button>
     <span class="meta" id="topbar-meta">{{ metaText }}</span>

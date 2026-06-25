@@ -261,7 +261,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
-        parts = urllib.parse.unquote(parsed.path).strip("/").split("/")
+        path = urllib.parse.unquote(parsed.path)
+        parts = path.strip("/").split("/")
         store = self.__class__.store
         if parts[:2] == ["api", "user"] and len(parts) == 3:
             n = store.delete_user(parts[2])
@@ -274,6 +275,25 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                 if cache_key in _thumb_cache._data:
                     del _thumb_cache._data[cache_key]
             self._send(200, "application/json", f'{{"ok":{"true" if ok else "false"}}}'.encode())
+        elif path == "/api/dedupe":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if length else b'{}'
+            try:
+                data = _json.loads(body)
+            except Exception:
+                self._send(400, "application/json", b'{"error":"bad json"}')
+                return
+            items = data.get("items", [])
+            deleted = 0
+            for it in items:
+                uid = it.get("uid", "")
+                fname = it.get("filename", "")
+                if uid and fname and store.delete_media(uid, fname):
+                    cache_key = uid + "\x00" + fname
+                    if cache_key in _thumb_cache._data:
+                        del _thumb_cache._data[cache_key]
+                    deleted += 1
+            self._send(200, "application/json", f'{{"deleted":{deleted}}}'.encode())
         else:
             self._send(404, "text/plain", b"Not found")
 
@@ -333,6 +353,12 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_api_compute_embeddings(head_only)
         elif path == "/api/warmup-model":
             self._serve_api_warmup_model(head_only)
+        elif path == "/api/dedupe/stats":
+            self._serve_api_dedupe_stats(head_only)
+        elif path == "/api/dedupe/exact":
+            self._serve_api_dedupe_exact(head_only)
+        elif path == "/api/dedupe/near":
+            self._serve_api_dedupe_near(head_only)
         else:
             self._send(404, "text/plain", b"Not found")
 
@@ -341,10 +367,18 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         dist_index = _resources.files("xdl") / "static" / "dist" / "index.html"
         if dist_index.is_file():
             html = dist_index.read_text(encoding="utf-8")
+            self._send(200, "text/html; charset=utf-8", html.encode("utf-8"), head_only=head_only)
         else:
-            from .gallery import build_gallery_html
-            html = build_gallery_html()
-        self._send(200, "text/html; charset=utf-8", html.encode("utf-8"), head_only=head_only)
+            # Vue build is missing — show an actionable error instead of crashing
+            html = (
+                "<!DOCTYPE html><meta charset=utf-8><title>X Gallery</title>"
+                "<body style=background:#000;color:#E8E0D0;font-family:sans-serif;padding:2em>"
+                "<h2>Gallery frontend not found</h2>"
+                "<p>Run <code>cd frontend && npm install && npm run build</code> "
+                "then copy <code>frontend/dist/*</code> to <code>xdl/static/dist/</code>.</p>"
+                "</body>"
+            )
+            self._send(200, "text/html; charset=utf-8", html.encode("utf-8"), head_only=head_only)
 
     def _serve_static_asset(self, name: str, head_only: bool = False) -> None:
         from importlib import resources as _resources
@@ -700,6 +734,63 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
     # Search endpoints (CLIP vector search)
     # ------------------------------------------------------------------
 
+    def _run_vector_search(self, query_vec: bytes, limit: int) -> list[dict]:
+        """Return top-*limit* similar embeddings for *query_vec*.
+
+        Uses the sqlite-vec vec0 index when available; otherwise falls back to
+        a full numpy matrix multiplication. Result dicts contain:
+        ``user_id``, ``filename``, ``media_type``, ``tweet_id``, ``score``.
+        """
+        store = self.__class__.store
+        try:
+            return store.search_similar(query_vec, limit=limit)
+        except Exception:
+            pass
+
+        # Fallback: brute-force numpy search (no sqlite-vec or dim mismatch).
+        from .clip_encoder import cosine_similarity_batch
+        import numpy as np
+
+        query_dim = len(query_vec) // 4
+        user_ids, filenames, embeddings, meta, dims = store.get_all_embeddings_with_meta(dim=query_dim)
+        if not embeddings:
+            return []
+
+        scores = cosine_similarity_batch(query_vec, embeddings)
+        order = np.argsort(-scores)[:limit]
+        return [
+            {
+                "user_id": user_ids[i],
+                "filename": filenames[i],
+                "media_type": meta[i][0],
+                "tweet_id": meta[i][1],
+                "score": float(scores[i]),
+            }
+            for i in order
+        ]
+
+    def _build_search_items(self, results: list[dict]) -> list[dict]:
+        """Convert raw search results into the API response item shape."""
+        from .gallery import _snowflake_ms
+        items = []
+        for r in results:
+            media_type = r["media_type"]
+            tweet_id = r["tweet_id"]
+            t_norm = "video" if media_type in ("video", "animated_gif") else "image"
+            ts = _snowflake_ms(tweet_id) if tweet_id else 0
+            item = {
+                "f": r["filename"],
+                "t": t_norm,
+                "uid": r["user_id"],
+                "score": round(float(r["score"]), 4),
+            }
+            if ts:
+                item["ts"] = ts
+            if tweet_id:
+                item["tid"] = tweet_id
+            items.append(item)
+        return items
+
     def _serve_api_search(self, head_only: bool = False) -> None:
         """文本搜索 — 用 CLIP 编码文本，与所有向量做余弦相似度排序。"""
         from ._helpers import _validated_config
@@ -722,36 +813,28 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                 return
 
             store = self.__class__.store
-            from .clip_encoder import encode_text, cosine_similarity
-            from .gallery import _snowflake_ms
+            from .clip_encoder import encode_text
+            from concurrent.futures import ThreadPoolExecutor
 
-            query_vec = encode_text(q)
-            all_embs = store.get_all_embeddings()
-            results = []
-            for e in all_embs:
-                sim = cosine_similarity(query_vec, e["embedding"])
-                results.append({"user_id": e["user_id"], "filename": e["filename"], "score": sim})
-            results.sort(key=lambda x: x["score"], reverse=True)
-            results = results[:limit]
+            # CLIP text encoding is CPU-bound (100ms–1s) — run in a thread so
+            # the single-threaded http.server can still serve other requests.
+            with ThreadPoolExecutor(max_workers=1) as ex:
+                query_vec = ex.submit(encode_text, q).result()
 
-            items = []
-            with store._conn() as conn:
-                for r in results:
-                    row = conn.execute(
-                        "SELECT media_type, tweet_id FROM media WHERE user_id=? AND filename=?",
-                        (r["user_id"], r["filename"]),
-                    ).fetchone()
-                    if not row:
-                        continue
-                    t_norm = "video" if row["media_type"] in ("video", "animated_gif") else "image"
-                    ts = _snowflake_ms(row["tweet_id"]) if row["tweet_id"] else 0
-                    item = {"f": r["filename"], "t": t_norm, "uid": r["user_id"], "score": round(r["score"], 4)}
-                    if ts:
-                        item["ts"] = ts
-                    if row["tweet_id"]:
-                        item["tid"] = row["tweet_id"]
-                    items.append(item)
+            results = self._run_vector_search(query_vec, limit)
+            if not results:
+                stats = store.get_embedding_dim_stats()
+                query_dim = len(query_vec) // 4
+                msg = (
+                    f"No embeddings with dimension {query_dim} found. "
+                    f"Stored dimensions: {stats}. "
+                    "Run 'xdl compute-embeddings <db>' if embeddings are missing or outdated."
+                )
+                err = _json.dumps({"error": msg, "query": q}, separators=(",", ":")).encode("utf-8")
+                self._send(404, "application/json", err)
+                return
 
+            items = self._build_search_items(results)
             body = _json.dumps({"items": items, "query": q}, separators=(",", ":")).encode("utf-8")
             tag = _etag_json(body)
             self._send_json(body, head_only=head_only, etag=tag)
@@ -785,40 +868,31 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
 
             raw = self.rfile.read(length)
             store = self.__class__.store
-            from .clip_encoder import encode_image, cosine_similarity
-            from .gallery import _snowflake_ms
+            from .clip_encoder import encode_image
+            from concurrent.futures import ThreadPoolExecutor
 
-            query_vec = encode_image(raw)
+            # CLIP image encoding is CPU-bound — run in a thread so the
+            # single-threaded http.server can still serve other requests.
+            with ThreadPoolExecutor(max_workers=1) as ex:
+                query_vec = ex.submit(encode_image, raw).result()
             if not query_vec:
                 self._send(400, "application/json", b'{"error":"could not encode image"}')
                 return
 
-            all_embs = store.get_all_embeddings()
-            results = []
-            for e in all_embs:
-                sim = cosine_similarity(query_vec, e["embedding"])
-                results.append({"user_id": e["user_id"], "filename": e["filename"], "score": sim})
-            results.sort(key=lambda x: x["score"], reverse=True)
-            results = results[:limit]
+            results = self._run_vector_search(query_vec, limit)
+            if not results:
+                stats = store.get_embedding_dim_stats()
+                query_dim = len(query_vec) // 4
+                msg = (
+                    f"No embeddings with dimension {query_dim} found. "
+                    f"Stored dimensions: {stats}. "
+                    "Run 'xdl compute-embeddings <db>' if embeddings are missing or outdated."
+                )
+                err = _json.dumps({"error": msg}, separators=(",", ":")).encode("utf-8")
+                self._send(404, "application/json", err)
+                return
 
-            items = []
-            with store._conn() as conn:
-                for r in results:
-                    row = conn.execute(
-                        "SELECT media_type, tweet_id FROM media WHERE user_id=? AND filename=?",
-                        (r["user_id"], r["filename"]),
-                    ).fetchone()
-                    if not row:
-                        continue
-                    t_norm = "video" if row["media_type"] in ("video", "animated_gif") else "image"
-                    ts = _snowflake_ms(row["tweet_id"]) if row["tweet_id"] else 0
-                    item = {"f": r["filename"], "t": t_norm, "uid": r["user_id"], "score": round(r["score"], 4)}
-                    if ts:
-                        item["ts"] = ts
-                    if row["tweet_id"]:
-                        item["tid"] = row["tweet_id"]
-                    items.append(item)
-
+            items = self._build_search_items(results)
             body = _json.dumps({"items": items}, separators=(",", ":")).encode("utf-8")
             tag = _etag_json(body)
             self._send_json(body, head_only=head_only, etag=tag)
@@ -846,6 +920,96 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         from .clip_encoder import encode_text
         encode_text("预热")
         body = _json.dumps({"status": "ready"}, separators=(",", ":")).encode()
+        self._send_json(body, head_only=head_only)
+
+    # ------------------------------------------------------------------
+    # Dedupe endpoints (duplicate detection)
+    # ------------------------------------------------------------------
+
+    def _serve_api_dedupe_stats(self, head_only: bool = False) -> None:
+        """Return duplicate detection statistics."""
+        store = self.__class__.store
+        stats = store.get_duplicate_stats()
+        body = _json.dumps(stats, separators=(",", ":")).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_dedupe_exact(self, head_only: bool = False) -> None:
+        """Return exact duplicate groups (SHA-256 identical)."""
+        store = self.__class__.store
+        groups = store.find_exact_duplicates()
+        result = {
+            "groups": [
+                {
+                    "type": g["type"],
+                    "sha256": g.get("sha256", ""),
+                    "member_count": g["member_count"],
+                    "total_size": g["total_size"],
+                    "deletable": g["deletable"],
+                    "members": [
+                        {
+                            "id": m["id"],
+                            "uid": m["user_id"],
+                            "f": m["filename"],
+                            "tid": m.get("tweet_id", ""),
+                            "t": "video" if m.get("media_type") in ("video", "animated_gif") else "image",
+                            "screen": m.get("screen_name") or "",
+                            "display": m.get("display_name") or m.get("screen_name") or "",
+                            "date": m.get("downloaded_at") or "",
+                            "size": m.get("size", 0),
+                        }
+                        for m in g["members"]
+                    ],
+                }
+                for g in groups
+            ],
+            "total_groups": len(groups),
+            "total_deletable": sum(g["deletable"] for g in groups),
+            "total_reclaimable": sum(g["total_size"] for g in groups),
+        }
+        body = _json.dumps(result, separators=(",", ":")).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_dedupe_near(self, head_only: bool = False) -> None:
+        """Return near duplicate groups (dHash similar)."""
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        try:
+            threshold = int(qs.get("threshold", ["5"])[0])
+        except ValueError:
+            threshold = 5
+
+        store = self.__class__.store
+        groups = store.find_near_duplicates(threshold=threshold)
+        result = {
+            "groups": [
+                {
+                    "type": g["type"],
+                    "distance": g.get("distance", 0),
+                    "member_count": g["member_count"],
+                    "total_size": g["total_size"],
+                    "deletable": g["deletable"],
+                    "members": [
+                        {
+                            "id": m["id"],
+                            "uid": m["user_id"],
+                            "f": m["filename"],
+                            "tid": m.get("tweet_id", ""),
+                            "t": "video" if m.get("media_type") in ("video", "animated_gif") else "image",
+                            "screen": m.get("screen_name") or "",
+                            "display": m.get("display_name") or m.get("screen_name") or "",
+                            "date": m.get("downloaded_at") or "",
+                            "size": m.get("size", 0),
+                        }
+                        for m in g["members"]
+                    ],
+                }
+                for g in groups
+            ],
+            "total_groups": len(groups),
+            "total_deletable": sum(g["deletable"] for g in groups),
+            "total_reclaimable": sum(g["total_size"] for g in groups),
+        }
+        body = _json.dumps(result, separators=(",", ":")).encode("utf-8")
         self._send_json(body, head_only=head_only)
 
 

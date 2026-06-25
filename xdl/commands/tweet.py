@@ -135,8 +135,30 @@ async def _run_tweets(
         output_dir.mkdir(parents=True, exist_ok=True)
         db = DownloadDB(output_dir / ".x-dl-history.db")
 
-    proxy = cfg.get("proxy") or None
-    total = len(tweet_ids)
+    try:
+        await _run_tweets_inner(
+            tweet_ids=tweet_ids, cfg=cfg, headers=headers, store=store, db=db,
+            output_dir=output_dir, proxy=cfg.get("proxy") or None, image_only=image_only,
+            video_only=video_only, total=len(tweet_ids),
+        )
+    finally:
+        if store is not None:
+            store.close_all()
+
+
+async def _run_tweets_inner(
+    *,
+    tweet_ids: list[str],
+    cfg: dict,
+    headers: dict[str, str],
+    store,
+    db,
+    output_dir,
+    proxy,
+    image_only: bool,
+    video_only: bool,
+    total: int,
+) -> None:
     all_downloaded = all_skipped = 0
     folders_created: set[str] = set()
 

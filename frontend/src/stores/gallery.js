@@ -60,6 +60,14 @@ export const useGalleryStore = defineStore('gallery', () => {
   const dlExitCode = ref(null)
   const dlLog = ref([])
 
+  // ── 去重 ──
+  const dedupeTab = ref('exact')      // 'exact' | 'near'
+  const dedupeGroups = ref([])
+  const dedupeStats = ref(null)
+  const dedupeMode = ref('exact')
+  const dedupeLoading = ref(false)
+  const dedupeSelected = ref({})      // { 'uid\x00filename': true }
+
   // ── Toast ──
   const toast = ref({ show: false, type: 'pill', data: null })
   let toastTimer = null
@@ -413,6 +421,50 @@ export const useGalleryStore = defineStore('gallery', () => {
     // TODO: implement batch delete
   }
 
+  // ── 去重 ──
+  async function loadDedupeStats() {
+    try {
+      const res = await fetch('/api/dedupe/stats')
+      const data = await res.json()
+      dedupeStats.value = data
+      return data
+    } catch {
+      return null
+    }
+  }
+
+  async function loadDedupeGroups(type) {
+    dedupeLoading.value = true
+    try {
+      const res = await fetch(`/api/dedupe/${type}`)
+      const data = await res.json()
+      dedupeGroups.value = data.groups || []
+      dedupeStats.value = { ...dedupeStats.value,
+        total_groups: data.total_groups,
+        total_deletable: data.total_deletable,
+        total_reclaimable: data.total_reclaimable,
+      }
+    } catch {
+      dedupeGroups.value = []
+    } finally {
+      dedupeLoading.value = false
+    }
+  }
+
+  async function deleteDedupeItems(items) {
+    try {
+      const res = await fetch('/api/dedupe', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      })
+      const data = await res.json()
+      return data.deleted || 0
+    } catch {
+      return 0
+    }
+  }
+
   return {
     users, totalUsers, usersOffset, usersLimit, userSort, userQuery, loadingUsers,
     currentUser, currentMedia, mediaTotal, mediaOffset, mediaFilter, mediaSort, loadingMedia,
@@ -421,6 +473,7 @@ export const useGalleryStore = defineStore('gallery', () => {
     selMode, userSelMode, selected, selectedCount,
     searchOpen, searchTab, searchResults, searchLoading, searchQuery, modelReady, modelLoading, modelStatus,
     dlOpen, dlCmd, dlRunning, dlExitCode, dlLog,
+    dedupeStats, dedupeGroups, dedupeMode, dedupeLoading, dedupeSelected,
     toast,
     setUserSort, setUserQuery, loadUsers, loadMoreUsers, loadMedia, loadFavorites, saveFavorites,
     init,
@@ -431,5 +484,6 @@ export const useGalleryStore = defineStore('gallery', () => {
     dlStart, dlConnectStream,
     showToast, hideToast, confirmToast, undoToast, showFavToast,
     deleteSelected,
+    loadDedupeStats, loadDedupeGroups, deleteDedupeItems,
   }
 })

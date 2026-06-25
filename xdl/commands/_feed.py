@@ -51,6 +51,8 @@ class FeedSpec:
     *status_verb*  — noun in the ``Scanning {verb}…`` spinner label.
     *iterate*      — bound async iterator accepting
                      ``start_cursor``, ``on_cursor``, ``page_delay``, ``verbose``.
+    *include_retweets* / *include_quotes* — forwarded to :func:`extract_media`
+                     so retweets/quotes are (by default) no longer silently dropped.
     """
 
     target_id: str
@@ -59,6 +61,8 @@ class FeedSpec:
     folder_name: str
     status_verb: str
     iterate: Callable[..., object]
+    include_retweets: bool = True
+    include_quotes: bool = True
 
 
 async def run_feed(
@@ -96,6 +100,36 @@ async def run_feed(
         output_dir.mkdir(parents=True, exist_ok=True)
         db = DownloadDB(output_dir / ".x-dl-history.db")
 
+    try:
+        await _run_feed_inner(
+            cfg=cfg, headers=headers, store=store, db=db, output_dir=output_dir,
+            limit=limit, full=full, scan_delay=scan_delay, debug=debug,
+            image_only=image_only, video_only=video_only,
+            since_date=since_date, until_date=until_date,
+            resolve=resolve,
+        )
+    finally:
+        if store is not None:
+            store.close_all()
+
+
+async def _run_feed_inner(
+    *,
+    cfg: dict,
+    headers: dict[str, str],
+    store,
+    db: KVStore,
+    output_dir,
+    limit: int,
+    full: bool,
+    scan_delay: Optional[float],
+    debug: bool,
+    image_only: bool,
+    video_only: bool,
+    since_date,
+    until_date,
+    resolve: Callable[[XClient], Awaitable[FeedSpec]],
+) -> None:
     proxy = cfg.get("proxy") or None
     page_delay = scan_delay if scan_delay is not None else float(cfg.get("scan_delay", 1.0))
 
@@ -132,6 +166,7 @@ async def run_feed(
             all_media = []
             newest_tweet: str | None = None
             scanned = 0
+            with_media = 0
             photos_found = 0
             gifs_found = 0
             videos_found = 0
@@ -153,21 +188,23 @@ async def run_feed(
                             while True:
                                 try:
                                     done = [t for t in download_tasks if t.done() and not t.cancelled()]
-                                    _dl = _sk = 0
+                                    _dl = _sk = _fail = 0
                                     for _t in done:
                                         try:
                                             _ok, _skip = _t.result()
                                             if _ok: _dl += 1
                                             elif _skip: _sk += 1
+                                            else: _fail += 1
                                         except Exception:
-                                            pass
+                                            _fail += 1
                                     _suffix = ""
-                                    if _dl or _sk:
+                                    if _dl or _sk or _fail:
                                         _suffix = f" | [green]{_dl}↓[/green]"
                                         if _sk: _suffix += f" [dim]{_sk} skip[/dim]"
+                                        if _fail: _suffix += f" [red]{_fail} fail[/red]"
                                     status.update(
                                         f"[cyan]Scanning {spec.status_verb}…[/cyan] "
-                                        f"{scanned} tweets | {photos_found} photos | {gifs_found} GIFs | {videos_found} videos"
+                                        f"{scanned} scanned · {with_media} w/ media | {photos_found} photos | {gifs_found} GIFs | {videos_found} videos"
                                         + _suffix
                                     )
                                     await asyncio.sleep(0.5)
@@ -204,7 +241,11 @@ async def run_feed(
                                 if since_date and tweet_date < since_date:
                                     break  # too old, stop (normal completion, cursor cleared)
 
-                            new_items = extract_media(tweet)
+                            new_items = extract_media(
+                                tweet,
+                                include_retweets=spec.include_retweets,
+                                include_quotes=spec.include_quotes,
+                            )
                             new_items = _filter_media(new_items, image_only, video_only)
                             all_media.extend(new_items)
                             for item in new_items:
@@ -213,6 +254,8 @@ async def run_feed(
                                 )
                                 download_tasks.append(t)
                             scanned += 1
+                            if new_items:
+                                with_media += 1
                             photos_found += sum(1 for m in new_items if m.media_type == "photo")
                             gifs_found += sum(1 for m in new_items if m.media_type == "animated_gif")
                             videos_found += sum(1 for m in new_items if m.media_type == "video")
@@ -241,7 +284,7 @@ async def run_feed(
                 if not stopped_early:
                     db.delete(cursor_key)
 
-                _print_summary(scanned, all_media)
+                _print_summary(scanned, all_media, with_media=with_media)
                 _save_pending(db, pending_key, all_media)
 
                 # Drain any remaining download tasks with a progress bar

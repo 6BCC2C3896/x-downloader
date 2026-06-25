@@ -20,7 +20,7 @@ if not os.environ.get("HF_ENDPOINT"):
 # 禁用 transformers 后台 safetensors 自动转换线程，避免每次加载都联网请求
 os.environ["HF_HUB_DISABLE_AUTO_CONVERSION"] = "1"
 
-_MODEL_NAME = "OFA-Sys/chinese-clip-vit-base-patch16"
+MODEL_NAME = "OFA-Sys/chinese-clip-vit-base-patch16"
 _model = None
 _model_lock = threading.Lock()
 
@@ -34,7 +34,7 @@ def _get_model():
         if _model is not None:
             return _model
         from sentence_transformers import SentenceTransformer
-        _model = SentenceTransformer(_MODEL_NAME)
+        _model = SentenceTransformer(MODEL_NAME)
         return _model
 
 
@@ -64,3 +64,20 @@ def cosine_similarity(a: bytes, b: bytes) -> float:
     va = np.frombuffer(a, dtype=np.float32)
     vb = np.frombuffer(b, dtype=np.float32)
     return float(np.dot(va, vb))
+
+
+def cosine_similarity_batch(query_vec: bytes, embeddings: list[bytes]) -> np.ndarray:
+    """Batch cosine similarity: one query vector vs many stored vectors.
+
+    Stacks all *embedings* into a single (N, D) float32 matrix and computes
+    ``matrix @ query`` in a single BLAS call — far faster than N individual
+    ``np.dot`` invocations. Vectors are already L2-normalized at encode time
+    (``normalize_embeddings=True``), so the dot product IS the cosine.
+    """
+    if not embeddings:
+        return np.zeros(0, dtype=np.float32)
+    q = np.frombuffer(query_vec, dtype=np.float32)
+    # Stack into (N, D) matrix. frombuffer on each row returns a read-only
+    # view; np.stack copies into a contiguous writable array.
+    mat = np.stack([np.frombuffer(e, dtype=np.float32) for e in embeddings])
+    return mat @ q

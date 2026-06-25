@@ -266,7 +266,7 @@ body{background:#000;color:#E8E0D0;font-family:"Inter",-apple-system,BlinkMacSys
 #search-drop-text{color:#7A7164;font-size:13px}
 #search-preview{max-width:100%;max-height:160px;border-radius:8px;object-fit:contain;margin-top:12px}
 #search-results{padding:0}
-#search-results .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px}
+#search-results .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px}
 #search-loading{display:flex;align-items:center;justify-content:center;padding:60px 20px;color:#C9A84C;font-size:15px;gap:12px}
 #search-loading .search-spinner{width:24px;height:24px;border:3px solid rgba(201,168,76,.15);border-top-color:#C9A84C;border-radius:50%;animation:pl-spin .8s linear infinite}
 

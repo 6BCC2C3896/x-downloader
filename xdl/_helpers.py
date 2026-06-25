@@ -38,12 +38,13 @@ def _validated_config() -> dict:
     return cfg
 
 
-def _print_summary(scanned: int, media: list[MediaItem]) -> None:
+def _print_summary(scanned: int, media: list[MediaItem], *, with_media: int = 0) -> None:
     photos = sum(1 for m in media if m.media_type == "photo")
     gifs = sum(1 for m in media if m.media_type == "animated_gif")
     videos = sum(1 for m in media if m.media_type == "video")
     t = Table.grid(padding=(0, 2))
     t.add_row("Tweets scanned:", f"[bold]{scanned}[/bold]")
+    t.add_row("Tweets with media:", f"[bold]{with_media}[/bold]")
     t.add_row("Photos found:", f"[bold]{photos}[/bold]")
     t.add_row("Animated GIFs found:", f"[bold]{gifs}[/bold]")
     t.add_row("Videos found:", f"[bold]{videos}[/bold]")

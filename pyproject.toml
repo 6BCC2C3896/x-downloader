@@ -31,6 +31,7 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "Pillow>=10.0.0",
     "sentence-transformers>=2.2.0",
+    "sqlite-vec>=0.1.0",
 ]
 
 [project.urls]
@@ -46,4 +47,4 @@ where = ["."]
 include = ["xdl*"]
 
 [tool.setuptools.package-data]
-xdl = ["static/*", "static/dist/*", "static/dist/assets/*"]
+xdl = ["static/dist/*", "static/dist/assets/*"]

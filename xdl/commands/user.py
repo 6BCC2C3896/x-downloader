@@ -50,12 +50,21 @@ from ._feed import FeedSpec, run_feed
               help="Only download tweets on or after DATE (YYYY-MM-DD)")
 @click.option("--until", "until", default=None, metavar="DATE",
               help="Only download tweets on or before DATE (YYYY-MM-DD)")
+@click.option(
+    "--no-retweets", "no_retweets", is_flag=True, default=False,
+    help="Skip media from retweeted tweets (the UserMedia endpoint already excludes retweets)",
+)
+@click.option(
+    "--no-quotes", "no_quotes", is_flag=True, default=False,
+    help="Skip media from quoted tweets",
+)
 def cmd_user(
     username: str, output: Optional[str], limit: int, full: bool,
     single: bool, db: Optional[str],
     scan_delay: Optional[float], debug: bool, media_only: bool,
     image_only: bool, video_only: bool,
     since: Optional[str], until: Optional[str],
+    no_retweets: bool, no_quotes: bool,
 ) -> None:
     """Download images/GIFs from USERNAME's tweets.
 
@@ -69,7 +78,9 @@ def cmd_user(
         _check_media_filter(image_only, video_only)
         since_date = _parse_date_option(since) if since else None
         until_date = _parse_date_option(until) if until else None
-        asyncio.run(_run_user(username, output, limit, full, single, db, scan_delay, debug, media_only, image_only, video_only, since_date, until_date))
+        include_retweets = not no_retweets
+        include_quotes = not no_quotes
+        asyncio.run(_run_user(username, output, limit, full, single, db, scan_delay, debug, media_only, image_only, video_only, since_date, until_date, include_retweets, include_quotes))
     except RuntimeError as exc:
         console.print(f"\n[bold red]Error:[/bold red] {exc}")
         raise SystemExit(1)
@@ -85,6 +96,8 @@ async def _run_user(
     video_only: bool = False,
     since_date=None,
     until_date=None,
+    include_retweets: bool = True,
+    include_quotes: bool = True,
 ) -> None:
     async def resolve(client: XClient) -> FeedSpec:
         console.print(f"[cyan]Looking up @{username}…[/cyan]")
@@ -100,6 +113,8 @@ async def _run_user(
             folder_name=user_folder,
             status_verb="tweets",
             iterate=lambda **kw: _it(user_id, **kw),
+            include_retweets=include_retweets,
+            include_quotes=include_quotes,
         )
 
     await run_feed(

@@ -434,23 +434,32 @@ class XClient:
         self, url: str, params: dict, *, retries: int = 8
     ) -> dict:
         assert self._http is not None, "Client not started – use async with"
+        import random as _random
+
         for attempt in range(retries):
             try:
                 response = await self._http.get(url, params=params)
 
                 if response.status_code == 429:
-                    wait = 60 * (attempt + 1)
+                    # Honour Retry-After when present (X does send it).
+                    retry_after = response.headers.get("Retry-After", "")
+                    try:
+                        wait = float(retry_after) if retry_after.isdigit() else 60 * (attempt + 1)
+                    except ValueError:
+                        wait = 60 * (attempt + 1)
                     console.print(
-                        f"[yellow]Rate limited (429). Waiting {wait}s…[/yellow]"
+                        f"[yellow]Rate limited (429). Waiting {wait:.0f}s…[/yellow]"
                     )
                     await asyncio.sleep(wait)
                     continue
 
                 if response.status_code in (500, 502, 503, 504):
-                    wait = 30 * (attempt + 1)
+                    base = 30 * (attempt + 1)
+                    # Add ±25% jitter to avoid thundering- herd on simultaneous retries
+                    wait = base * (0.75 + _random.random() * 0.5)
                     console.print(
                         f"[yellow]Server error ({response.status_code}). "
-                        f"Waiting {wait}s… (attempt {attempt + 1}/{retries})[/yellow]"
+                        f"Waiting {wait:.0f}s… (attempt {attempt + 1}/{retries})[/yellow]"
                     )
                     await asyncio.sleep(wait)
                     continue
@@ -495,7 +504,23 @@ class XClient:
                     raise
                 await asyncio.sleep(10 * (attempt + 1))
 
-            except (httpx.RequestError, RuntimeError):
+            except httpx.RequestError as exc:
+                # Transient network errors (ConnectError, ReadTimeout,
+                # RemoteProtocolError, …) — retry with backoff + jitter instead
+                # of killing the whole scan on a momentary network blip.
+                if attempt == retries - 1:
+                    console.print(f"[red]✗ Network error after {retries} retries: {exc}[/red]")
+                    raise
+                base = 2 ** attempt
+                wait = base * (0.75 + _random.random() * 0.5)
+                if attempt < 2:
+                    console.print(
+                        f"[yellow]⚠ Network error ({exc.__class__.__name__}). "
+                        f"Retrying in {wait:.1f}s… (attempt {attempt + 1}/{retries})[/yellow]"
+                    )
+                await asyncio.sleep(wait)
+
+            except RuntimeError:
                 raise
 
         return {}

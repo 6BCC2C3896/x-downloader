@@ -25,6 +25,8 @@ from .commands.merge_db import cmd_merge_db
 from .commands.update_ids import cmd_update_ids
 from .commands.compute_embeddings import cmd_compute_embeddings
 from .commands.export import cmd_export
+from .commands.vacuum import cmd_vacuum
+from .commands.dedupe import cmd_dedupe
 
 
 @click.group()
@@ -47,6 +49,8 @@ cli.add_command(cmd_merge_db)
 cli.add_command(cmd_update_ids)
 cli.add_command(cmd_compute_embeddings)
 cli.add_command(cmd_export)
+cli.add_command(cmd_vacuum)
+cli.add_command(cmd_dedupe)
 
 
 def main() -> None:
