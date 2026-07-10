@@ -146,8 +146,8 @@ def _parse_retry_after(value: str) -> float:
     if value.isdigit():
         return float(value)
     # Try HTTP-date format
-    from email.utils import parsedate_to_datetime
     from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
     try:
         dt = parsedate_to_datetime(value)
         if dt is not None:
@@ -254,7 +254,7 @@ async def download_one(
         # SHA-256 is fast enough to run on the event loop (~200 MB/s).
         # dHash uses Pillow (~1ms) — offload to a thread.
         try:
-            from .phash import compute_sha256, compute_dhash
+            from .phash import compute_dhash, compute_sha256
             sha = compute_sha256(data)
             dh = None
             if item.media_type == "photo":
@@ -272,7 +272,7 @@ async def download_one(
             try:
                 from ._helpers import _validated_config
                 if _validated_config().get("vector_mode"):
-                    from .clip_encoder import encode_image, MODEL_NAME
+                    from .clip_encoder import MODEL_NAME, encode_image
                     emb = await asyncio.to_thread(encode_image, data)
                     if emb:
                         dim = len(emb) // 4

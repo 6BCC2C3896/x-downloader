@@ -31,22 +31,37 @@
           <div class="search-spinner"></div>搜索中…
         </div>
         <div v-else-if="!store.modelReady && store.modelStatus === 'disabled'"
-          style="padding:60px 20px;text-align:center;color:#7A7164;font-size:14px;line-height:1.8">
+          class="search-hint">
           搜索功能未启用<br>
-          <span style="font-size:12px;color:#4A4035">在配置文件中设置
-            <code style="background:rgba(201,168,76,.1);padding:2px 6px;border-radius:4px;color:#C9A84C">
-              "vector_mode": true
-            </code> 以启用</span>
+          <span class="search-hint-sub">在配置文件中设置
+            <code class="search-code">"vector_mode": true</code>
+            以启用</span>
+        </div>
+        <div v-else-if="!store.modelReady && store.modelStatus === 'not_installed'"
+          class="search-hint">
+          AI 扩展未安装<br>
+          <span class="search-hint-sub">语义搜索需要 CLIP 模型。请运行：
+            <code class="search-code">pip install -e ".[ai]"</code><br>
+            然后在配置中设置 <code class="search-code">"vector_mode": true</code></span>
         </div>
         <div v-else-if="!store.modelReady && store.modelStatus === 'error'"
-          style="padding:60px 20px;text-align:center;color:#C43535;font-size:14px;line-height:1.8">
+          class="search-hint search-hint-error">
           模型加载失败<br>
           <button class="ft" style="margin-top:12px" @click="store.warmupModel()">重试</button>
         </div>
-        <div v-else-if="store.searchResults.length === 0 && !store.searchQuery"
-          style="padding:40px;text-align:center;color:#7A7164"></div>
+        <!-- Embedding computation progress -->
+        <div v-else-if="store.embedRunning" id="search-loading">
+          <div class="search-spinner"></div>{{ store.embedProgress || '计算中…' }}
+        </div>
+        <div v-else-if="store.modelReady && store.searchResults.length === 0 && !store.searchQuery"
+          class="search-hint">
+          输入关键词或上传图片开始搜索<br>
+          <span class="search-hint-sub" v-if="store.embedProgress && !store.embedRunning">
+            {{ store.embedProgress }}
+          </span>
+        </div>
         <div v-else-if="store.searchResults.length === 0"
-          style="padding:40px;text-align:center;color:#7A7164">没有找到结果</div>
+          class="search-hint">没有找到结果</div>
         <div v-else class="media-grid" id="search-results-grid">
           <div v-for="item in store.searchResults" :key="item.uid + item.f"
             class="media-item" @click="goResult(item)">
@@ -168,5 +183,26 @@ onUnmounted(() => {
 }
 .search-page-inner {
   width: 100%;
+}
+.search-hint {
+  padding: 60px 20px;
+  text-align: center;
+  color: var(--fg-dim, #7A7164);
+  font-size: 14px;
+  line-height: 1.8;
+}
+.search-hint-error {
+  color: #C43535;
+}
+.search-hint-sub {
+  font-size: 12px;
+  color: var(--fg-faint, #4A4035);
+}
+.search-code {
+  background: rgba(201,168,76,.1);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--accent, #C9A84C);
+  font-size: 12px;
 }
 </style>

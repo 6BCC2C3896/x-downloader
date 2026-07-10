@@ -14,7 +14,8 @@ from ..client import XClient
 from ..db import DownloadDB
 from ..downloader import download_all
 from ..gallery import generate_gallery
-from ..media_parser import MediaItem, _safe_name as _sfn, extract_media
+from ..media_parser import MediaItem, extract_media
+from ..media_parser import _safe_name as _sfn
 
 
 def _parse_tweet_id(value: str) -> str:

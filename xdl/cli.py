@@ -11,23 +11,23 @@ if sys.platform == "win32":
 
 import click
 
-from .commands.config import cmd_config
-from .commands.user import cmd_user
-from .commands.likes import cmd_likes
-from .commands.tweet import cmd_tweet
-from .commands.doctor import cmd_doctor
-from .commands.gallery_cmd import cmd_gallery
-from .commands.serve_cmd import cmd_serve
-from .commands.stats import cmd_stats, cmd_rebuild_stats
-from .commands.thumbs import cmd_thumbs
 from .commands.archive import cmd_import_archive
-from .commands.merge_db import cmd_merge_db
-from .commands.update_ids import cmd_update_ids
 from .commands.compute_embeddings import cmd_compute_embeddings
-from .commands.export import cmd_export
-from .commands.vacuum import cmd_vacuum
+from .commands.config import cmd_config
 from .commands.dedupe import cmd_dedupe
+from .commands.doctor import cmd_doctor
+from .commands.export import cmd_export
+from .commands.gallery_cmd import cmd_gallery
 from .commands.import_folder import cmd_import_folder
+from .commands.likes import cmd_likes
+from .commands.merge_db import cmd_merge_db
+from .commands.serve_cmd import cmd_serve
+from .commands.stats import cmd_rebuild_stats, cmd_stats
+from .commands.thumbs import cmd_thumbs
+from .commands.tweet import cmd_tweet
+from .commands.update_ids import cmd_update_ids
+from .commands.user import cmd_user
+from .commands.vacuum import cmd_vacuum
 
 
 @click.group()

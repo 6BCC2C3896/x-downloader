@@ -7,7 +7,7 @@ from typing import Optional
 
 import click
 
-from .._helpers import console, _validated_config
+from .._helpers import _validated_config, console
 from ..auth import build_headers
 from ..client import XClient
 
@@ -42,11 +42,12 @@ async def _run_import_archive(
     delay: float,
     concurrency: int,
 ) -> None:
+    from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn
+
     from ..archive import parse_like_ids
-    from ..store import SQLiteStore
-    from ..media_parser import extract_media
     from ..downloader import fetch_bytes
-    from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TextColumn
+    from ..media_parser import extract_media
+    from ..store import SQLiteStore
 
     cfg = _validated_config()
     headers = build_headers(cfg["auth_token"], cfg["ct0"], cfg["bearer_token"])

@@ -1,6 +1,5 @@
 """Allow running the package as `python -m xdl`."""
 import sys
-import io
 
 if sys.platform == "win32":
     if hasattr(sys.stdout, "reconfigure"):

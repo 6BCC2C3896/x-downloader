@@ -248,12 +248,21 @@ class SQLiteStore:
             if (row["n"] if row else 0) == 0:
                 m_row = conn.execute("SELECT COUNT(*) AS n FROM media LIMIT 1").fetchone()
                 if (m_row["n"] if m_row else 0) > 0:
-                    conn.executescript("""
-                        INSERT INTO user_stats (user_id, media_count, latest_at, latest_id)
-                        SELECT user_id, COUNT(*), MAX(downloaded_at), MAX(id)
-                        FROM media
-                        GROUP BY user_id;
-                    """)
+                    cols = {r["name"] for r in conn.execute("PRAGMA table_info(media)").fetchall()}
+                    if "downloaded_at" in cols:
+                        conn.executescript("""
+                            INSERT INTO user_stats (user_id, media_count, latest_at, latest_id)
+                            SELECT user_id, COUNT(*), MAX(downloaded_at), MAX(id)
+                            FROM media
+                            GROUP BY user_id;
+                        """)
+                    else:
+                        conn.executescript("""
+                            INSERT INTO user_stats (user_id, media_count, latest_at, latest_id)
+                            SELECT user_id, COUNT(*), datetime('now'), MAX(id)
+                            FROM media
+                            GROUP BY user_id;
+                        """)
 
             # ------------------------------------------------------------------
             # Optional sqlite-vec index for fast vector similarity search.
@@ -986,7 +995,6 @@ class SQLiteStore:
         per-thread connections first, then open a fresh connection for the
         vacuum, then reset the thread-local so normal usage re-opens cleanly.
         """
-        import os
 
         def _step(msg: str) -> None:
             if progress is not None:
@@ -1238,15 +1246,22 @@ class SQLiteStore:
             """).fetchone()
         return int(row["n"]) if row else 0
 
-    def compute_missing_embeddings(self) -> int:
+    def compute_missing_embeddings(self, progress=None) -> int:
         """Compute CLIP embeddings for all non-video media that lacks one.
+
+        *progress* is an optional callable ``(msg: str) -> None`` for live
+        status updates (e.g. SSE streaming).
 
         Returns the number of newly-stored embeddings. Each embedding's
         dimension is recorded alongside the blob so searches can validate
         matrix shapes later.
         """
-        from .clip_encoder import encode_image, MODEL_NAME
-        count = 0
+        from .clip_encoder import MODEL_NAME, encode_image
+
+        def _step(msg: str) -> None:
+            if progress is not None:
+                progress(msg)
+
         with self._conn() as conn:
             rows = conn.execute("""
                 SELECT m.id, m.user_id, m.filename, m.data
@@ -1254,10 +1269,19 @@ class SQLiteStore:
                 LEFT JOIN image_embeddings e ON m.user_id = e.user_id AND m.filename = e.filename
                 WHERE e.user_id IS NULL AND m.media_type != 'video'
             """).fetchall()
-            for row in rows:
-                emb = encode_image(row["data"])
-                if emb:
-                    dim = len(emb) // 4
+
+        total = len(rows)
+        if total == 0:
+            _step("所有图片已有向量，无需计算")
+            return 0
+
+        count = 0
+        _step(f"开始计算向量，共 {total} 张图片…")
+        for i, row in enumerate(rows):
+            emb = encode_image(row["data"])
+            if emb:
+                dim = len(emb) // 4
+                with self._conn() as conn:
                     conn.execute(
                         """
                         INSERT OR REPLACE INTO image_embeddings
@@ -1271,7 +1295,10 @@ class SQLiteStore:
                         ("clip_model", MODEL_NAME),
                     )
                     self._upsert_vec_embedding(conn, row["id"], emb, dim)
-                    count += 1
+                count += 1
+            if (i + 1) % 10 == 0 or i + 1 == total:
+                _step(f"计算向量… {i + 1}/{total}（已完成 {count}）")
+        _step(f"向量计算完成，共 {count} 项")
         return count
 
     def search_similar(
@@ -1346,7 +1373,7 @@ class SQLiteStore:
 
         Returns ``{"computed": int, "skipped": int}``.
         """
-        from .phash import compute_sha256, compute_dhash
+        from .phash import compute_dhash, compute_sha256
 
         def _step(msg: str) -> None:
             if progress is not None:
@@ -1372,7 +1399,6 @@ class SQLiteStore:
             media_type = row["media_type"]
             data = row["data"]
 
-            need_sha = True  # we'll check below
             need_dhash = media_type == "photo"
 
             updates: dict = {}
@@ -1465,7 +1491,7 @@ class SQLiteStore:
         Returns same structure as :meth:`find_exact_duplicates` but with
         ``"type": "near"`` and a ``"distance"`` field on each group.
         """
-        from .phash import hamming_distance, _UnionFind
+        from .phash import _UnionFind, hamming_distance
 
         with self._conn() as conn:
             rows = conn.execute(

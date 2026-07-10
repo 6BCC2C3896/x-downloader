@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from .._helpers import console, _fmt_bytes
+from .._helpers import console
 from ..gallery import generate_gallery
 
 
@@ -48,9 +48,10 @@ def _convert_folder_to_sqlite(src_dir: Path, dst_db: Path) -> None:
 
 def _convert_sqlite_to_folder(src_db: Path, dst_dir: Path) -> None:
     """把 SQLite 存储导出为文件夹相册。"""
-    from ..store import SQLiteStore
+    from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn
+
     from ..media_parser import _safe_name as _sfn
-    from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TextColumn
+    from ..store import SQLiteStore
 
     store = SQLiteStore(src_db)
     users = store.list_users()

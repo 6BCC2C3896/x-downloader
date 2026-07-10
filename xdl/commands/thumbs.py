@@ -25,9 +25,17 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
     缩略图存回同一个 .db 文件，并通过
     ``xdl serve`` 的 ``/thumb/{user_id}/{filename}`` 提供访问。
     """
+    from rich.progress import (
+        BarColumn,
+        Progress,
+        SpinnerColumn,
+        TaskProgressColumn,
+        TextColumn,
+        TimeElapsedColumn,
+    )
+
     from ..store import SQLiteStore
     from ..thumb import extract_frame, resize_image
-    from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TextColumn, TimeElapsedColumn
 
     cfg = load_config()
     if db:

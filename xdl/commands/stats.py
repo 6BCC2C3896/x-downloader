@@ -7,7 +7,7 @@ from typing import Optional
 import click
 from rich.table import Table
 
-from .._helpers import console, _fmt_bytes
+from .._helpers import _fmt_bytes, console
 from ..config import load_config
 
 

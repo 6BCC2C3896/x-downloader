@@ -341,6 +341,9 @@ export const useGalleryStore = defineStore('gallery', () => {
       if (data.status === 'disabled') {
         modelStatus.value = 'disabled'
         modelReady.value = false
+      } else if (data.status === 'not_installed') {
+        modelStatus.value = 'not_installed'
+        modelReady.value = false
       } else if (data.status === 'ready') {
         modelReady.value = true
         modelStatus.value = 'ready'
@@ -385,6 +388,38 @@ export const useGalleryStore = defineStore('gallery', () => {
       searchResults.value = []
     } finally {
       searchLoading.value = false
+    }
+  }
+
+  // ── Embedding computation (SSE progress) ──
+  const embedProgress = ref('')
+  const embedRunning = ref(false)
+
+  function computeEmbeddings() {
+    embedRunning.value = true
+    embedProgress.value = '连接中…'
+    const es = new EventSource('/api/compute-embeddings/stream')
+    es.addEventListener('progress', (e) => {
+      embedProgress.value = e.data
+    })
+    es.addEventListener('done', (e) => {
+      const payload = JSON.parse(e.data || '{}')
+      embedProgress.value = `完成，共计算 ${payload.computed || 0} 项`
+      embedRunning.value = false
+      es.close()
+      // Re-warmup so search works with fresh embeddings
+      warmupModel()
+    })
+    es.addEventListener('error', (e) => {
+      const msg = e.data || '计算失败'
+      embedProgress.value = '错误: ' + msg
+      embedRunning.value = false
+      es.close()
+    })
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        embedRunning.value = false
+      }
     }
   }
 
@@ -630,6 +665,7 @@ export const useGalleryStore = defineStore('gallery', () => {
     favorites, favLayout, favView,
     selMode, userSelMode, selected, selectedCount,
     searchOpen, searchTab, searchResults, searchLoading, searchQuery, modelReady, modelLoading, modelStatus,
+    embedProgress, embedRunning,
     dlOpen, dlCmd, dlRunning, dlExitCode, dlLog,
     dedupeStats, dedupeGroups, dedupeMode, dedupeLoading, dedupeSelected,
     layout, theme,
@@ -640,6 +676,7 @@ export const useGalleryStore = defineStore('gallery', () => {
     setMediaFilter, setMediaSort, setFavLayout,
     toggleSelMode, toggleUserSelMode, toggleSelected, isSelected, clearSelected, toggleDlPanel,
     warmupModel, search, searchImage,
+    computeEmbeddings,
     dlStart, dlConnectStream,
     showToast, hideToast, confirmToast, undoToast, showFavToast,
     deleteSelected,

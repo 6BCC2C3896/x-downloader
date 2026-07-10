@@ -322,7 +322,7 @@ class XClient:
                 break
 
             if verbose and "data" not in data:
-                console.print(f"[yellow]⚠ Unexpected response shape (no 'data' key).[/yellow]")
+                console.print("[yellow]⚠ Unexpected response shape (no 'data' key).[/yellow]")
                 console.print(f"[dim]Raw response: {json.dumps(data)[:2000]}[/dim]")
 
             entries, next_cursor = _parse_timeline(data, ("data", "user", "result"))

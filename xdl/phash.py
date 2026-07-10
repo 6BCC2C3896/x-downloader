@@ -31,7 +31,7 @@ def compute_dhash(image_bytes: bytes) -> Optional[int]:
         return None
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("L").resize((9, 8))
-        pixels = list(img.getdata())
+        pixels = list(img.get_flattened_data())
         h = 0
         for row in range(8):
             for col in range(8):

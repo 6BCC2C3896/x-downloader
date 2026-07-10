@@ -4,3 +4,8 @@ click>=8.1.7
 rich>=13.7.0
 python-dotenv>=1.0.0
 Pillow>=10.0.0
+
+# Optional AI extras: semantic search and sqlite-vec vector index.
+# Install with: pip install -e ".[ai]"
+# sentence-transformers>=2.2.0
+# sqlite-vec>=0.1.0

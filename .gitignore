@@ -18,9 +18,6 @@ build/
 # Exception: the Vue gallery build output IS shipped with the package
 !xdl/static/dist/
 !xdl/static/dist/**
-# ...but keep the pre-built Vue gallery (committed for serve to use without a build step)
-!xdl/static/dist/
-!xdl/static/dist/**
 
 # Project output (never commit downloads or databases)
 downloads/
@@ -39,4 +36,8 @@ config.json
 Thumbs.db
 
 .*/
+!.github/
+.github/*
+!.github/workflows/
+!.github/workflows/**
 frontend/node_modules/

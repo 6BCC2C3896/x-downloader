@@ -21,11 +21,16 @@ import sys as _sys
 import threading as _threading
 import urllib.parse
 import webbrowser
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from typing import TYPE_CHECKING
 
 from rich.console import Console
+
+if TYPE_CHECKING:
+    from .store import SQLiteStore
 
 console = Console(legacy_windows=False)
 
@@ -46,11 +51,11 @@ _EXTRA_TYPES: dict[str, str] = {
 
 _MEDIA_CACHE_CONTROL = "public, max-age=86400, immutable"
 
+
 # In-memory LRU cache for thumbnail blobs (avoids repeated SQLite reads).
 # Each entry is ~10-30 KB; 2000 entries ≈ 40 MB max.
-from collections import OrderedDict
-
 class _LRUCache:
+
     def __init__(self, maxsize: int = 2000) -> None:
         self._max = maxsize
         self._data: OrderedDict[str, bytes] = OrderedDict()
@@ -353,6 +358,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_api_search_image(head_only)
         elif path == "/api/compute-embeddings":
             self._serve_api_compute_embeddings(head_only)
+        elif path == "/api/compute-embeddings/stream":
+            self._serve_api_compute_embeddings_stream()
         elif path == "/api/warmup-model":
             self._serve_api_warmup_model(head_only)
         elif path == "/api/dedupe/stats":
@@ -772,8 +779,9 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             pass
 
         # Fallback: brute-force numpy search (no sqlite-vec or dim mismatch).
-        from .clip_encoder import cosine_similarity_batch
         import numpy as np
+
+        from .clip_encoder import cosine_similarity_batch
 
         query_dim = len(query_vec) // 4
         user_ids, filenames, embeddings, meta, dims = store.get_all_embeddings_with_meta(dim=query_dim)
@@ -837,8 +845,9 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                 return
 
             store = self.__class__.store
-            from .clip_encoder import encode_text
             from concurrent.futures import ThreadPoolExecutor
+
+            from .clip_encoder import encode_text
 
             # CLIP text encoding is CPU-bound (100ms–1s) — run in a thread so
             # the single-threaded http.server can still serve other requests.
@@ -892,8 +901,9 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
 
             raw = self.rfile.read(length)
             store = self.__class__.store
-            from .clip_encoder import encode_image
             from concurrent.futures import ThreadPoolExecutor
+
+            from .clip_encoder import encode_image
 
             # CLIP image encoding is CPU-bound — run in a thread so the
             # single-threaded http.server can still serve other requests.
@@ -934,11 +944,65 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         body = _json.dumps({"computed": count}, separators=(",", ":")).encode()
         self._send_json(body, head_only=head_only)
 
+    def _serve_api_compute_embeddings_stream(self) -> None:
+        """Stream embedding computation progress via Server-Sent Events."""
+        from ._helpers import _validated_config
+
+        if not _validated_config().get("vector_mode"):
+            self._send(400, "application/json", b'{"error":"vector_mode not enabled"}')
+            return
+        try:
+            import sentence_transformers  # noqa: F401
+        except ImportError:
+            self._send(
+                400, "application/json",
+                b'{"error":"AI extras not installed. Run: pip install -e \\".[ai]\\""}',
+            )
+            return
+
+        store = self.__class__.store
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+
+        def write_sse(event: str | None, data: str) -> bool:
+            try:
+                chunk = ""
+                if event:
+                    chunk += f"event: {event}\n"
+                chunk += f"data: {data}\n\n"
+                self.wfile.write(chunk.encode("utf-8"))
+                self.wfile.flush()
+                return True
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return False
+
+        def progress(msg: str) -> None:
+            write_sse("progress", msg)
+
+        try:
+            count = store.compute_missing_embeddings(progress=progress)
+            write_sse("done", _json.dumps({"computed": count}))
+        except Exception as exc:
+            write_sse("error", str(exc))
+
     def _serve_api_warmup_model(self, head_only: bool = False) -> None:
         """预热 CLIP 模型（首次加载约需几秒）。"""
         from ._helpers import _validated_config
         if not _validated_config().get("vector_mode"):
             body = _json.dumps({"status": "disabled"}, separators=(",", ":")).encode()
+            self._send_json(body, head_only=head_only)
+            return
+        # Check AI extras availability without loading the model.
+        try:
+            import sentence_transformers  # noqa: F401
+        except ImportError:
+            body = _json.dumps(
+                {"status": "not_installed", "message": "pip install -e \\\".[ai]\\\""},
+                separators=(",", ":"),
+            ).encode()
             self._send_json(body, head_only=head_only)
             return
         from .clip_encoder import encode_text

@@ -11,14 +11,14 @@ import click
 from .._helpers import console
 from ..config import get_config_path, load_config, save_config
 
-
 # ---------------------------------------------------------------------------
 # Browser-based auth capture (CDP)
 # ---------------------------------------------------------------------------
 
 def _find_browser() -> str | None:
     """Return path to Chrome or Edge executable, or None if not found."""
-    import os, shutil
+    import os
+    import shutil
     if sys.platform == "win32":
         candidates = [
             os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
@@ -53,7 +53,9 @@ def _find_free_port() -> int:
 
 def _cdp_ws_connect(host: str, port: int, path: str):
     """Open a raw socket and perform the WebSocket upgrade handshake."""
-    import socket, base64, os
+    import base64
+    import os
+    import socket
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(10)
     sock.connect((host, port))
@@ -79,7 +81,8 @@ def _cdp_ws_connect(host: str, port: int, path: str):
 
 
 def _cdp_ws_send(sock, message: str) -> None:
-    import os, struct
+    import os
+    import struct
     data = message.encode()
     mask = os.urandom(4)
     masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
@@ -101,7 +104,7 @@ def _cdp_ws_recv(sock) -> str:
         while len(hdr) < 2:
             hdr += sock.recv(2 - len(hdr))
         fin = bool(hdr[0] & 0x80)
-        opcode = hdr[0] & 0x0F
+        _ = hdr[0] & 0x0F
         masked = bool(hdr[1] & 0x80)
         length = hdr[1] & 0x7F
         if length == 126:
@@ -128,7 +131,11 @@ def _cdp_ws_recv(sock) -> str:
 
 def _capture_auth_via_cdp() -> dict[str, str]:
     """Launch Chrome/Edge with CDP, wait for X login, return auth cookies."""
-    import subprocess, tempfile, time, urllib.request, shutil
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+    import urllib.request
 
     browser = _find_browser()
     if not browser:

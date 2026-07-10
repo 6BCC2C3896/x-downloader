@@ -11,7 +11,10 @@ import threading
 from io import BytesIO
 from typing import Optional
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
 
 # 国内自动使用 HuggingFace 镜像
 if not os.environ.get("HF_ENDPOINT"):
@@ -27,13 +30,24 @@ _model_lock = threading.Lock()
 
 def _get_model():
     """懒加载中文 CLIP 模型（线程安全，单例）。"""
+    if np is None:
+        raise ImportError(
+            "numpy is required for CLIP encoding. "
+            "Install the AI extras: pip install -e \".[ai]\""
+        )
     global _model
     if _model is not None:
         return _model
     with _model_lock:
         if _model is not None:
             return _model
-        from sentence_transformers import SentenceTransformer
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as exc:
+            raise ImportError(
+                "sentence-transformers is required for CLIP encoding. "
+                "Install the AI extras: pip install -e \".[ai]\""
+            ) from exc
         _model = SentenceTransformer(MODEL_NAME)
         # CLIP 默认最大序列长度为 77；显式设置可消除
         # "Asking to truncate to max_length but no maximum length is provided" 警告。
@@ -66,6 +80,11 @@ def encode_image(data: bytes) -> Optional[bytes]:
 
 def cosine_similarity(a: bytes, b: bytes) -> float:
     """计算两个序列化向量的余弦相似度。"""
+    if np is None:
+        raise ImportError(
+            "numpy is required for cosine similarity. "
+            "Install the AI extras: pip install -e \".[ai]\""
+        )
     va = np.frombuffer(a, dtype=np.float32)
     vb = np.frombuffer(b, dtype=np.float32)
     return float(np.dot(va, vb))
@@ -79,6 +98,11 @@ def cosine_similarity_batch(query_vec: bytes, embeddings: list[bytes]) -> np.nda
     ``np.dot`` invocations. Vectors are already L2-normalized at encode time
     (``normalize_embeddings=True``), so the dot product IS the cosine.
     """
+    if np is None:
+        raise ImportError(
+            "numpy is required for cosine similarity. "
+            "Install the AI extras: pip install -e \".[ai]\""
+        )
     if not embeddings:
         return np.zeros(0, dtype=np.float32)
     q = np.frombuffer(query_vec, dtype=np.float32)

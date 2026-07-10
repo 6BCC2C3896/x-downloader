@@ -10,7 +10,6 @@ import click
 
 from .._helpers import console
 
-
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 _VIDEO_EXTS = {".mp4", ".webm"}
 
@@ -57,9 +56,6 @@ def cmd_import_folder(
     可以选择导入到已有用户（--user-id）或创建新用户（--new-user）。
     导入时会自动生成缩略图（除非指定 --no-thumbs）。
     """
-    from ..config import load_config
-    from ..store import SQLiteStore
-    from ..thumb import extract_frame, resize_image
     from rich.progress import (
         BarColumn,
         Progress,
@@ -68,6 +64,10 @@ def cmd_import_folder(
         TextColumn,
         TimeElapsedColumn,
     )
+
+    from ..config import load_config
+    from ..store import SQLiteStore
+    from ..thumb import extract_frame, resize_image
 
     src = Path(folder)
 

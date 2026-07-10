@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install base dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Verify AI extras are not installed
+        run: |
+          python - <<'PY'
+          import importlib
+          for pkg in ("torch", "sentence_transformers", "sqlite_vec", "numpy"):
+              try:
+                  importlib.import_module(pkg)
+              except ImportError:
+                  continue
+              else:
+                  # numpy may be pulled by some test dependency; only fail on torch/sentence-transformers
+                  if pkg in ("torch", "sentence_transformers"):
+                      raise SystemExit(f"Base install unexpectedly pulled {pkg}")
+          print("AI/ML packages correctly omitted from base install")
+          PY
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Run tests
+        run: pytest -v
+
+  test-ai-extras:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install with AI extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,ai]"
+
+      - name: Verify AI modules import
+        run: |
+          python - <<'PY'
+          import sentence_transformers
+          import sqlite_vec
+          from xdl import clip_encoder
+          from xdl import store
+          print("AI extras import OK")
+          PY
+
+      - name: Run tests
+        run: pytest -v

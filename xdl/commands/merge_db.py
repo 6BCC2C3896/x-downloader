@@ -6,7 +6,7 @@ from pathlib import Path
 import click
 from rich.table import Table
 
-from .._helpers import console, _fmt_bytes
+from .._helpers import console
 from ..config import load_config
 
 

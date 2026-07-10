@@ -65,7 +65,7 @@ def cmd_vacuum(db_path: str, analyze_only: bool, yes: bool, force: bool) -> None
         console.print(f"[cyan]Running ANALYZE on {db.name}…[/cyan]")
         with store._conn() as conn:
             conn.execute("ANALYZE")
-        console.print(f"[green]✓ ANALYZE complete.[/green]")
+        console.print("[green]✓ ANALYZE complete.[/green]")
         store.close_all()
         return
 

@@ -8,7 +8,6 @@ from pathlib import Path
 
 import click
 from rich.panel import Panel
-from rich.status import Status
 from rich.table import Table
 
 from .._helpers import _fmt_bytes, console
@@ -248,7 +247,7 @@ def _review_and_delete(
             console.print(f"\n[yellow]预览模式：将删除 {len(to_delete)} 项（不实际执行）[/yellow]")
             for uid, fn in to_delete:
                 console.print(f"  [red]✗[/red]  {fn}  ({uid})")
-            console.print(f"\n[dim]去掉 --dry-run 执行实际删除。[/dim]")
+            console.print("\n[dim]去掉 --dry-run 执行实际删除。[/dim]")
             return
 
         # Actual delete
@@ -300,7 +299,7 @@ def _review_and_delete(
                 if j > 0:
                     to_delete.append((m["user_id"], m["filename"]))
             auto_delete_rest = True
-            console.print(f"  [green]标记删除，后续全部自动删除[/green]\n")
+            console.print("  [green]标记删除，后续全部自动删除[/green]\n")
         else:
             console.print("  [dim]跳过此组[/dim]\n")
 

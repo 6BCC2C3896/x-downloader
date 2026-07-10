@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.2.0-green.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-green.svg)](CHANGELOG.md)
 
 > Download images, GIFs, and videos from X (Twitter) using browser cookies.  
 > **No Developer Account, no API Key required.**
@@ -47,11 +47,17 @@
 | 🐦 **Single Tweet**         | Download media from a single tweet by ID or URL                                                             |
 | 🔍 **Type Filter**          | `--image-only` / `--video-only` to download only images (incl. GIFs) or videos                              |
 | 📦 **Two Storage Modes**    | `folder` (directory tree) or `sqlite` (single `.db` file)                                                   |
-| 🌐 **Built-in Gallery**     | `xdl serve` starts a local HTTP server to visually browse downloaded media                                  |
+| 🌐 **Built-in Gallery**     | `xdl serve` starts a Vue-based local HTTP server to visually browse downloaded media                        |
 | 🔄 **Incremental & Resume** | Second run only downloads new content; Ctrl+C resumes from where it left off                                |
 | ⚡ **Concurrent Downloads** | Async multi-threaded, default 5 concurrent connections                                                      |
 | 📁 **Archive Import**       | Bulk import liked media from X data archive (`like.js`)                                                     |
 | 🎞️ **Video Thumbnails**     | Auto-generate MP4 preview images via ffmpeg                                                                 |
+| **AI Semantic Search**      | Search images by text or image using CLIP embeddings (requires `pip install -e ".[ai]"`)                   |
+| **Near-duplicate Detection**| Find and remove duplicate or visually similar images by perceptual hash (dHash)                             |
+| **Import Folder**           | Import an existing local folder of media into a SQLite gallery                                                |
+| **Merge DB**                | Merge one SQLite gallery database into another                                                              |
+| **Export**                  | Export media from a SQLite database back to a folder tree                                                   |
+| **Vacuum**                  | Compact and optimize a SQLite gallery database                                                              |
 
 ---
 
@@ -59,6 +65,7 @@
 
 - Python 3.10+
 - [ffmpeg](https://ffmpeg.org/download.html) _(optional, for video thumbnails)_
+- PyTorch / `sentence-transformers` _(optional, for AI semantic search — install via `pip install -e ".[ai]"`)_
 
 ---
 
@@ -74,6 +81,12 @@ source .venv/bin/activate        # macOS / Linux
 
 pip install -e .
 ```
+
+> **Base install** does not include PyTorch or `sentence-transformers`.  
+> To enable AI semantic search and the sqlite-vec vector index, install the optional AI extras:
+> ```bash
+> pip install -e ".[ai]"
+> ```
 
 > **Optional:** Video thumbnails require [ffmpeg](https://ffmpeg.org/download.html) to be installed on your system.  
 > SOCKS5 proxy support requires `httpx[socks]` (already included in dependencies).
@@ -244,19 +257,39 @@ xdl import-archive /path/to/archive --db gallery.db
 
 # Convert between folder and SQLite storage modes
 xdl convert ./downloads gallery.db
+
+# Compute CLIP embeddings for images in a DB (requires AI extras)
+xdl compute-embeddings gallery.db
+
+# Find and remove exact / near-duplicate media
+xdl dedupe gallery.db
+
+# Import a local folder of media into a SQLite gallery
+xdl import-folder /path/to/folder --db gallery.db
+
+# Merge another SQLite DB into the target DB
+xdl merge-db --from other.db --to gallery.db
+
+# Export media from a SQLite DB to a folder tree
+xdl export gallery.db --output ./exported
+
+# Compact and optimize a SQLite DB
+xdl vacuum gallery.db
 ```
 
 ---
 
 ## Storage Modes
 
-|                 | Folder Mode                   | SQLite Mode              |
-| --------------- | ----------------------------- | ------------------------ |
-| Storage format  | Directory tree                | Single `.db` file        |
-| Direct access   | ✅ Open with any image viewer | ❌ Requires `xdl serve`  |
-| Gallery         | Basic HTML gallery            | Full interactive gallery |
-| Portability     | Entire directory needed       | Single file              |
-| Search / Delete | ❌                            | ✅ Supported in gallery  |
+|                 | Folder Mode                        | SQLite Mode                       |
+| --------------- | ---------------------------------- | --------------------------------- |
+| Storage format  | Directory tree                     | Single `.db` file                 |
+| Direct access   | ✅ Open with any image viewer      | ❌ Requires `xdl serve` or export |
+| Gallery         | Folder file tree (no built-in gallery) | ✅ Full Vue gallery (`xdl serve`) |
+| Portability     | ❌ Entire directory needed         | ✅ Single file                    |
+| Search / Delete | ❌                                 | ✅ Supported in `xdl serve`       |
+| AI Search       | ❌                                 | ✅ Requires `pip install -e ".[ai]"` |
+| Deduplication   | ❌                                 | ✅ Supported via `xdl dedupe`       |
 
 ---
 
@@ -279,19 +312,29 @@ x-downloader/
 │   │   ├── convert.py          ←   xdl convert
 │   │   ├── stats.py            ←   xdl stats
 │   │   ├── thumbs.py           ←   xdl thumbs
-│   │   └── archive.py          ←   xdl import-archive
+│   │   ├── archive.py          ←   xdl import-archive
+│   │   ├── merge_db.py         ←   xdl merge-db
+│   │   ├── import_folder.py    ←   xdl import-folder
+│   │   ├── compute_embeddings.py ← xdl compute-embeddings
+│   │   ├── dedupe.py           ←   xdl dedupe
+│   │   ├── export.py           ←   xdl export
+│   │   └── vacuum.py           ←   xdl vacuum
 │   ├── auth.py                 ← Request headers / cookie auth
 │   ├── client.py               ← X GraphQL API client
+│   ├── clip_encoder.py         ← CLIP text/image embedding (requires AI extras)
 │   ├── config.py               ← Config loading and persistence
 │   ├── db.py                   ← Folder-mode download history DB (KVStore protocol)
 │   ├── downloader.py           ← Async concurrent download engine (exponential backoff)
 │   ├── gallery.py              ← HTML gallery generator
 │   ├── media_parser.py         ← Tweet media parsing
-│   ├── serve.py                ← Built-in HTTP gallery server
-│   ├── store.py                ← SQLite media storage
+│   ├── phash.py                ← Perceptual hashing (dHash) for duplicate detection
+│   ├── serve.py                ← Built-in HTTP gallery server + REST API
+│   ├── store.py                ← SQLite media storage, embeddings, dedupe
 │   ├── thumb.py                ← ffmpeg video thumbnail extraction
 │   ├── archive.py              ← X data archive parser
 │   └── _fetch_ids.py           ← Internal tool: extract Query IDs from X JS bundles
+├── frontend/                   ← Vue 3 SPA gallery source (built into xdl/static/dist/)
+├── tests/                      ← pytest test suite
 ├── downloads/                  ← Default download directory (gitignored)
 ├── .env                        ← Credentials (gitignored)
 ├── pyproject.toml
@@ -393,11 +436,17 @@ MIT — see [LICENSE](LICENSE) for details.
 | 🐦 **单条推文**        | 通过推文 ID 或 URL 下载单条推文的媒体                                         |
 | 🔍 **类型过滤**        | `--image-only` / `--video-only` 只下载图片（含 GIF）或视频                    |
 | 📦 **两种存储模式**    | `folder`（文件夹树）或 `sqlite`（单一 `.db` 文件）                            |
-| 🌐 **内置画廊**        | `xdl serve` 启动本地 HTTP 服务器，可视化浏览已下载媒体                        |
+| 🌐 **内置画廊**        | `xdl serve` 启动 Vue 本地 HTTP 服务器，可视化浏览已下载媒体                   |
 | 🔄 **增量 & 断点续传** | 第二次运行只下载新内容；Ctrl+C 后自动从中断处继续                             |
 | ⚡ **并发下载**        | 异步多线程，默认 5 并发                                                       |
 | 📁 **归档导入**        | 从 X 数据归档（`like.js`）批量导入喜欢列表                                    |
 | 🎞️ **视频缩略图**      | 调用 ffmpeg 自动生成 MP4 预览图                                               |
+| **AI 语义搜索**        | 用 CLIP 向量以文搜图 / 以图搜图（需 `pip install -e ".[ai]"`）                |
+| **重复图片检测**       | 基于 SHA-256 和感知哈希（dHash）查找并删除重复或相似图片                       |
+| **导入文件夹**         | 将本地已有图片文件夹导入 SQLite 画廊                                          |
+| **合并 DB**            | 把一个 SQLite 相册数据库合并到另一个                                          |
+| **导出**               | 将 SQLite 数据库中的媒体导出为文件夹树                                        |
+| **Vacuum**             | 整理并优化 SQLite 数据库文件                                                  |
 
 ---
 
@@ -405,6 +454,7 @@ MIT — see [LICENSE](LICENSE) for details.
 
 - Python 3.10+
 - [ffmpeg](https://ffmpeg.org/download.html)（可选，用于视频缩略图）
+- PyTorch / `sentence-transformers`（可选，用于 AI 语义搜索 — 通过 `pip install -e ".[ai]"` 安装）
 
 ---
 
@@ -420,6 +470,12 @@ python -m venv .venv
 
 pip install -e .
 ```
+
+> **基础安装**不包含 PyTorch 或 `sentence-transformers`。  
+> 如需启用 AI 语义搜索和 sqlite-vec 向量索引，请安装可选 AI 扩展：
+> ```bash
+> pip install -e ".[ai]"
+> ```
 
 > **可选依赖**：视频缩略图需要系统已安装 [ffmpeg](https://ffmpeg.org/download.html)，  
 > SOCKS5 代理需要 `httpx[socks]`（已包含在依赖中）。
@@ -589,6 +645,24 @@ xdl import-archive /path/to/archive --db gallery.db
 
 # folder 模式 ↔ sqlite 模式互转
 xdl convert ./downloads gallery.db
+
+# 计算 CLIP 向量（需要 AI 扩展）
+xdl compute-embeddings gallery.db
+
+# 查找并删除重复 / 相似媒体
+xdl dedupe gallery.db
+
+# 将本地文件夹导入 SQLite 画廊
+xdl import-folder /path/to/folder --db gallery.db
+
+# 合并另一个 SQLite DB 到目标 DB
+xdl merge-db --from other.db --to gallery.db
+
+# 将 DB 中媒体导出为文件夹树
+xdl export gallery.db --output ./exported
+
+# 整理优化 SQLite 数据库
+xdl vacuum gallery.db
 ```
 
 ---
@@ -612,19 +686,29 @@ x-downloader/
 │   │   ├── convert.py          ←   xdl convert
 │   │   ├── stats.py            ←   xdl stats
 │   │   ├── thumbs.py           ←   xdl thumbs
-│   │   └── archive.py          ←   xdl import-archive
+│   │   ├── archive.py          ←   xdl import-archive
+│   │   ├── merge_db.py         ←   xdl merge-db
+│   │   ├── import_folder.py    ←   xdl import-folder
+│   │   ├── compute_embeddings.py ← xdl compute-embeddings
+│   │   ├── dedupe.py           ←   xdl dedupe
+│   │   ├── export.py           ←   xdl export
+│   │   └── vacuum.py           ←   xdl vacuum
 │   ├── auth.py                 ← 请求头 / Cookie 认证
 │   ├── client.py               ← X GraphQL API 客户端
+│   ├── clip_encoder.py         ← CLIP 文本/图片向量编码（需 AI 扩展）
 │   ├── config.py               ← 配置加载与保存
 │   ├── db.py                   ← folder 模式下载历史 DB（含 KVStore 协议）
 │   ├── downloader.py           ← 异步并发下载引擎（含指数退避重试）
 │   ├── gallery.py              ← HTML 画廊生成器
 │   ├── media_parser.py         ← 推文媒体解析
-│   ├── serve.py                ← 内置 HTTP 画廊服务器
-│   ├── store.py                ← SQLite 媒体存储
+│   ├── phash.py                ← 感知哈希（dHash）用于重复检测
+│   ├── serve.py                ← 内置 HTTP 画廊服务器 + REST API
+│   ├── store.py                ← SQLite 媒体存储、向量索引、去重
 │   ├── thumb.py                ← ffmpeg 视频缩略图提取
 │   ├── archive.py              ← X 数据归档解析
 │   └── _fetch_ids.py           ← 内部工具：从 X JS 提取 Query ID
+├── frontend/                   ← Vue 3 SPA 画廊源码（构建到 xdl/static/dist/）
+├── tests/                      ← pytest 测试套件
 ├── downloads/                  ← 默认下载目录（gitignored）
 ├── .env                        ← 凭证（gitignored）
 ├── pyproject.toml
@@ -636,13 +720,15 @@ x-downloader/
 
 ## 存储模式对比
 
-|            | folder 模式             | sqlite 模式         |
-| ---------- | ----------------------- | ------------------- |
-| 存储形式   | 文件夹树                | 单一 `.db` 文件     |
-| 可直接访问 | ✅ 直接用图片查看器打开 | ❌ 需要 `xdl serve` |
-| 画廊功能   | 基础 HTML 画廊          | 完整交互式画廊      |
-| 便携性     | 需要整个目录            | 单文件              |
-| 搜索/删除  | ❌                      | ✅ 画廊内支持       |
+|            | folder 模式                  | sqlite 模式                    |
+| ---------- | ---------------------------- | ------------------------------ |
+| 存储形式   | 文件夹树                     | 单一 `.db` 文件                |
+| 可直接访问 | ✅ 直接用图片查看器打开     | ✅ 可用 `xdl serve` 或 `xdl export` |
+| 画廊功能   | 文件夹树（无内置画廊）                  | ✅ 完整 Vue 画廊（`xdl serve`） |
+| 便携性     | ❌ 需要整个目录              | ✅ 单文件                      |
+| 搜索/删除  | ❌                           | ✅ `xdl serve` 内支持          |
+| AI 语义搜索 | ❌                          | ✅ 需 `pip install -e ".[ai]"` |
+| 去重       | ❌                           | ✅ 可用 `xdl dedupe`           |
 
 ---
 

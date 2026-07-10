@@ -19,10 +19,10 @@ import httpx
 from rich.status import Status
 
 from .._helpers import (
-    KVStore,
     _CURSOR_KEY,
     _NEWEST_KEY,
     _PENDING_KEY,
+    KVStore,
     _filter_media,
     _load_pending,
     _parse_twitter_date,
@@ -180,16 +180,21 @@ async def _run_feed_inner(
                                     for _t in done:
                                         try:
                                             _ok, _skip = _t.result()
-                                            if _ok: _dl += 1
-                                            elif _skip: _sk += 1
-                                            else: _fail += 1
+                                            if _ok:
+                                                _dl += 1
+                                            elif _skip:
+                                                _sk += 1
+                                            else:
+                                                _fail += 1
                                         except Exception:
                                             _fail += 1
                                     _suffix = ""
                                     if _dl or _sk or _fail:
                                         _suffix = f" | [green]{_dl}↓[/green]"
-                                        if _sk: _suffix += f" [dim]{_sk} skip[/dim]"
-                                        if _fail: _suffix += f" [red]{_fail} fail[/red]"
+                                        if _sk:
+                                            _suffix += f" [dim]{_sk} skip[/dim]"
+                                        if _fail:
+                                            _suffix += f" [red]{_fail} fail[/red]"
                                     status.update(
                                         f"[cyan]Scanning {spec.status_verb}…[/cyan] "
                                         f"{scanned} scanned · {with_media} w/ media | {photos_found} photos | {gifs_found} GIFs | {videos_found} videos"

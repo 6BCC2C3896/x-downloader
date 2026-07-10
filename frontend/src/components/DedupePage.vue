@@ -61,6 +61,10 @@
           <span class="dup-group-reclaim">
             删除 {{ getDelCount(gi) }} 张 · 可回收 {{ fmtBytes(getDelSize(gi)) }}
           </span>
+          <span class="dup-group-actions" v-if="group.members.length > 1">
+            <button class="dup-quick-btn" @click="keepAll(gi)">全部保留</button>
+            <button class="dup-quick-btn dup-quick-del" @click="deleteAll(gi)">全部删除</button>
+          </span>
         </div>
         <div class="dup-group-grid">
           <div v-for="(m, mi) in group.members" :key="m.uid + m.f"
@@ -82,7 +86,9 @@
               <div class="dup-member-size">{{ fmtBytes(m.size) }}</div>
             </div>
             <div class="dup-member-badge" @click.stop="toggleMark(gi, mi)">
-              <span v-if="!isMarkedDel(gi, mi)" class="badge-keep">✓ 保留</span>
+              <span v-if="!isMarkedDel(gi, mi)" class="badge-keep">
+                ✓ 保留<span v-if="isAutoKeep(gi, mi)"> · 推荐</span>
+              </span>
               <span v-else class="badge-del">✗ 删除</span>
             </div>
             <a v-if="m.tid && !store.isImportedItem(m)" class="dup-member-tweet"
@@ -148,6 +154,7 @@ const loading = ref(false)
 const analyzed = ref(false)
 const groups = ref([])
 const marks = ref({})
+const keepIdxMap = ref({})
 const userModal = ref({ open: false, loading: false, data: null })
 
 const totalMembers = computed(() =>
@@ -192,6 +199,25 @@ function formatDate(d) {
 
 function isMarkedDel(gi, mi) {
   return marks.value[gi]?.has(mi) ?? false
+}
+
+function isAutoKeep(gi, mi) {
+  return keepIdxMap.value[gi] === mi
+}
+
+function keepAll(gi) {
+  marks.value[gi] = new Set()
+  marks.value = { ...marks.value }
+}
+
+function deleteAll(gi) {
+  const group = groups.value[gi]
+  if (!group) return
+  marks.value[gi] = new Set()
+  for (let mi = 0; mi < group.members.length; mi++) {
+    marks.value[gi].add(mi)
+  }
+  marks.value = { ...marks.value }
 }
 
 function getDelCount(gi) {
@@ -239,33 +265,22 @@ async function startAnalysis() {
     const data = await res.json()
     groups.value = data.groups || []
     marks.value = {}
+    keepIdxMap.value = {}
     groups.value.forEach((g, gi) => {
       if (g.members.length > 1) {
         // Pick the "keep" member: if sizes differ, keep the largest;
         // if sizes are equal, keep the earliest (members are sorted by
         // downloaded_at ASC from the API, so the first one is oldest).
         let keepIdx = 0
-        const maxSize = g.members[0].size || 0
-        let allSameSize = true
+        let bestSize = g.members[0].size || 0
         for (let mi = 1; mi < g.members.length; mi++) {
           const sz = g.members[mi].size || 0
-          if (sz !== maxSize) {
-            allSameSize = false
-            break
+          if (sz > bestSize) {
+            bestSize = sz
+            keepIdx = mi
           }
         }
-        if (!allSameSize) {
-          // Keep the largest
-          keepIdx = 0
-          let bestSize = g.members[0].size || 0
-          for (let mi = 1; mi < g.members.length; mi++) {
-            const sz = g.members[mi].size || 0
-            if (sz > bestSize) {
-              bestSize = sz
-              keepIdx = mi
-            }
-          }
-        }
+        keepIdxMap.value[gi] = keepIdx
         // Mark all except keepIdx for deletion
         marks.value[gi] = new Set()
         for (let mi = 0; mi < g.members.length; mi++) {
@@ -287,6 +302,7 @@ function resetAnalysis() {
   analyzed.value = false
   groups.value = []
   marks.value = {}
+  keepIdxMap.value = {}
 }
 
 async function deleteMarked() {
@@ -381,6 +397,10 @@ function goToUser(uid, filename) {
 .dup-group-type { font-weight: 600; font-size: 14px; color: var(--accent); }
 .dup-group-count { color: var(--fg-dim); font-size: 13px; }
 .dup-group-reclaim { color: #4A8C5C; font-size: 13px; margin-left: auto; }
+.dup-group-actions { display: inline-flex; gap: 6px; }
+.dup-quick-btn { background: var(--bg-elev2); border: 1px solid var(--border-light); color: var(--fg-faint); font-size: 12px; padding: 3px 10px; border-radius: 6px; cursor: pointer; transition: all .2s; }
+.dup-quick-btn:hover { background: var(--border-light); color: var(--fg); }
+.dup-quick-del:hover { background: rgba(196,53,53,.15); color: var(--danger, #C43535); border-color: rgba(196,53,53,.3); }
 .dup-group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .dup-member { position: relative; background: var(--bg-elev); border: 2px solid var(--border-light); border-radius: 12px; overflow: hidden; cursor: pointer; transition: all .25s cubic-bezier(.4,0,.2,1); }
 .dup-member:hover { border-color: var(--border-hover); transform: translateY(-2px); }
