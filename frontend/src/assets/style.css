@@ -112,8 +112,10 @@ body{background:var(--bg);color:var(--fg);font-family:"Inter",-apple-system,Blin
 #lb-close{position:fixed;top:16px;right:20px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.15);color:var(--accent);font-size:18px;padding:8px 14px;cursor:pointer;border-radius:10px;z-index:101;transition:all .2s;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #lb-close:hover{background:rgba(201,168,76,.15);border-color:rgba(201,168,76,.3)}
 #lb-counter{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);color:var(--fg-dim);font-size:13px;background:rgba(10,10,10,.8);padding:5px 16px;border-radius:10px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--border-light);letter-spacing:.02em}
-#lb-tweet{position:fixed;bottom:20px;right:80px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.15);color:var(--accent);font-size:13px;padding:6px 16px;border-radius:10px;text-decoration:none;z-index:101;display:none;transition:all .2s;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-weight:500}
+#lb-tweet{position:fixed;bottom:20px;right:180px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.15);color:var(--accent);font-size:13px;padding:6px 16px;border-radius:10px;text-decoration:none;z-index:101;display:none;transition:all .2s;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-weight:500}
 #lb-tweet:hover{background:rgba(201,168,76,.15);border-color:rgba(201,168,76,.3)}
+#lb-user{position:fixed;bottom:20px;right:20px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.15);color:var(--accent);font-size:13px;padding:6px 16px;border-radius:10px;cursor:pointer;z-index:101;transition:all .2s;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-weight:500}
+#lb-user:hover{background:rgba(201,168,76,.15);border-color:rgba(201,168,76,.3)}
 .handle-link{color:var(--accent);text-decoration:none;transition:color .2s;font-weight:500}
 .handle-link:hover{text-decoration:underline}
 
@@ -280,7 +282,8 @@ body[data-theme="light"] #toast-undo:hover{background:rgba(139,105,20,.08)}
   .card-thumbs{aspect-ratio:3/2}
   #topbar-meta{font-size:12px}
   .detail-name{font-size:18px}
-  #lb-tweet{right:60px;font-size:12px;padding:5px 12px}
+  #lb-tweet{right:140px;font-size:12px;padding:5px 12px}
+  #lb-user{right:20px;font-size:12px;padding:5px 12px}
   #sel-bar{bottom:16px;padding:8px 8px 8px 14px}
   #sel-count{font-size:13px}
   #sel-del-btn{padding:7px 16px;font-size:13px}

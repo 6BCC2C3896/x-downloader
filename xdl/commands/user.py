@@ -101,7 +101,7 @@ async def _run_user(
 ) -> None:
     async def resolve(client: XClient) -> FeedSpec:
         console.print(f"[cyan]Looking up @{username}…[/cyan]")
-        user_id, screen_name, full_name = await client.get_user_id(username)
+        user_id, screen_name, full_name, profile = await client.get_user_id(username)
         console.print(f"[green]✓ Found: @{screen_name} — {full_name} (ID: {user_id})[/green]")
         user_folder = f"{_sfn(full_name)}_{screen_name}_{user_id}"
         feed_mode = "user_media" if media_only else "user"
@@ -115,6 +115,9 @@ async def _run_user(
             iterate=lambda **kw: _it(user_id, **kw),
             include_retweets=include_retweets,
             include_quotes=include_quotes,
+            author_screen_name=screen_name,
+            author_full_name=full_name,
+            profile=profile,
         )
 
     await run_feed(

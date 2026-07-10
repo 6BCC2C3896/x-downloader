@@ -335,6 +335,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_static_asset(path[len("/assets/"):], head_only)
         elif path == "/api/users":
             self._serve_api_users(head_only)
+        elif path.startswith("/api/user/"):
+            self._serve_api_user(path[len("/api/user/"):].strip("/"), head_only)
         elif path == "/api/favorites":
             self._serve_api_favorites(head_only)
         elif path == "/api/task/status":
@@ -368,6 +370,10 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_api_dedupe_exact(head_only)
         elif path == "/api/dedupe/near":
             self._serve_api_dedupe_near(head_only)
+        elif path == "/api/dedupe/semantic":
+            self._serve_api_dedupe_semantic(head_only)
+        elif path == "/api/tweets":
+            self._serve_api_tweets(head_only)
         elif path == "/api/settings":
             self._serve_api_settings(head_only)
         else:
@@ -464,6 +470,10 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                     "uid": u["user_id"],
                     "display": u["display_name"] or u["screen_name"] or u["user_id"],
                     "screen": u["screen_name"] or "",
+                    "avatar_url": u.get("avatar_url") or "",
+                    "bio": u.get("bio") or "",
+                    "followers_count": u.get("followers_count") or 0,
+                    "following_count": u.get("following_count") or 0,
                     "count": u["media_count"],
                     "latest": u.get("latest_at") or "",
                     "preview": preview,
@@ -491,11 +501,39 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                 "uid": u["user_id"],
                 "display": u["display_name"] or u["screen_name"] or u["user_id"],
                 "screen": u["screen_name"] or "",
+                "avatar_url": u.get("avatar_url") or "",
+                "bio": u.get("bio") or "",
+                "followers_count": u.get("followers_count") or 0,
+                "following_count": u.get("following_count") or 0,
                 "count": u["media_count"],
                 "latest": u.get("latest_at") or "",
                 "preview": preview,
             })
         body = _json.dumps(result, separators=(",", ":")).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_user(self, uid: str, head_only: bool = False) -> None:
+        import json as _json
+        if not uid:
+            self._send(400, "text/plain", b"Missing user_id")
+            return
+        store = self.__class__.store
+        u = store.get_user(uid)
+        if not u:
+            self._send(404, "application/json", b'{"error":"user not found"}')
+            return
+        body = _json.dumps(
+            {
+                "uid": u["user_id"],
+                "display": u["display_name"] or u["screen_name"] or u["user_id"],
+                "screen": u["screen_name"] or "",
+                "avatar_url": u.get("avatar_url") or "",
+                "bio": u.get("bio") or "",
+                "followers_count": u.get("followers_count") or 0,
+                "following_count": u.get("following_count") or 0,
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
         self._send_json(body, head_only=head_only)
 
     def _serve_api_favorites(self, head_only: bool = False) -> None:
@@ -666,6 +704,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                     item["ts"] = ts
                 if m.get("tweet_id"):
                     item["tid"] = m["tweet_id"]
+                if m.get("tweet_text"):
+                    item["txt"] = m["tweet_text"]
                 if m["has_thumb"]:
                     item["ht"] = 1
                 out.append(item)
@@ -1126,6 +1166,90 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         body = _json.dumps(result, separators=(",", ":")).encode("utf-8")
         self._send_json(body, head_only=head_only)
 
+    def _serve_api_dedupe_semantic(self, head_only: bool = False) -> None:
+        """Return semantic duplicate groups (CLIP vector similarity)."""
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        try:
+            threshold = float(qs.get("threshold", ["0.95"])[0])
+        except ValueError:
+            threshold = 0.95
+
+        store = self.__class__.store
+        groups = store.find_semantic_duplicates(threshold=threshold)
+        result = {
+            "groups": [
+                {
+                    "type": g["type"],
+                    "score": g.get("score", 0.0),
+                    "member_count": g["member_count"],
+                    "total_size": g["total_size"],
+                    "deletable": g["deletable"],
+                    "members": [
+                        {
+                            "id": m["id"],
+                            "uid": m["user_id"],
+                            "f": m["filename"],
+                            "tid": m.get("tweet_id", ""),
+                            "t": "video" if m.get("media_type") in ("video", "animated_gif") else "image",
+                            "screen": m.get("screen_name") or "",
+                            "display": m.get("display_name") or m.get("screen_name") or "",
+                            "date": m.get("downloaded_at") or "",
+                            "size": m.get("size", 0),
+                        }
+                        for m in g["members"]
+                    ],
+                }
+                for g in groups
+            ],
+            "total_groups": len(groups),
+            "total_deletable": sum(g["deletable"] for g in groups),
+            "total_reclaimable": sum(g["total_size"] for g in groups),
+        }
+        body = _json.dumps(result, separators=(",", ":")).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_tweets(self, head_only: bool = False) -> None:
+        """Return all distinct tweet IDs in the database with metadata."""
+        import json as _json
+        store = self.__class__.store
+
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        try:
+            offset = max(0, int(qs.get("offset", ["0"])[0]))
+        except (ValueError, TypeError):
+            offset = 0
+        try:
+            limit = int(qs.get("limit", ["0"])[0])
+        except (ValueError, TypeError):
+            limit = 0
+
+        all_rows = store.list_tweet_ids()
+        total = len(all_rows)
+        if limit > 0:
+            rows = all_rows[offset:offset + limit]
+        else:
+            rows = all_rows[offset:]
+
+        body = _json.dumps(
+            {
+                "items": [
+                    {
+                        "tid": r["tweet_id"],
+                        "uid": r["user_id"],
+                        "has_text": bool(r.get("has_text")),
+                    }
+                    for r in rows
+                ],
+                "total": total,
+                "offset": offset,
+                "limit": limit if limit > 0 else len(rows),
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
 
 def _build_task_argv(cmd: str, db_path: str, args: dict) -> list[str]:
     """Build a subprocess argv list for the requested download command."""
@@ -1196,6 +1320,14 @@ def _build_task_argv(cmd: str, db_path: str, args: dict) -> list[str]:
             if not user_id:
                 raise ValueError("请选择要导入的已有用户")
             argv += ["--user-id", user_id]
+        return argv
+    if cmd == "refresh-tweets":
+        argv = base + ["refresh-tweets", db_path]
+        if args.get("update_existing"):
+            argv += ["--update-existing"]
+        limit = str(args.get("limit", 0) or 0)
+        if limit != "0":
+            argv += ["--limit", limit]
         return argv
     raise ValueError(f"未知命令: {cmd!r}")
 

@@ -14,18 +14,22 @@
       <button id="lb-fav" :class="{ on: isCurrentFav }"
         @click.stop="toggleFav">&#9829;</button>
       <div id="lb-counter">{{ store.lightbox.index + 1 }} / {{ store.lightbox.total || store.lightbox.files.length }}</div>
+      <div v-if="currentItem?.txt" id="lb-tweet-text" @click.stop>{{ currentItem.txt }}</div>
       <a v-if="currentItem?.tid && !store.isImportedItem(currentItem)" id="lb-tweet"
         :href="'https://x.com/i/status/' + currentItem.tid" target="_blank" rel="noopener"
         @click.stop style="display:block !important">查看推文 &#8599;</a>
+      <button id="lb-user" @click.stop="goUser">查看用户</button>
     </div>
   </Teleport>
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useGalleryStore } from '../stores/gallery'
 
 const store = useGalleryStore()
+const router = useRouter()
 const MEDIA_BASE = '/media'
 
 const scale = ref(1)
@@ -59,6 +63,14 @@ const isCurrentFav = computed(() => {
 
 function close() {
   store.lightbox = { open: false, files: [], index: 0 }
+}
+
+function goUser() {
+  if (!currentItem.value) return
+  const uid = currentItem.value.uid || ''
+  const f = currentItem.value.f
+  close()
+  router.push(`/user/${encodeURIComponent(uid)}/${encodeURIComponent(f)}`)
 }
 
 function nav(dir) {
@@ -159,3 +171,24 @@ function onKeydown(e) {
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
+
+<style scoped>
+#lb-tweet-text {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 80%;
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 10px 16px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #E8E0D0;
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  pointer-events: auto;
+}
+</style>

@@ -24,11 +24,12 @@
             :src="thumbPath(u, p)" class="thumb-img" loading="lazy">
         </div>
         <div class="card-info">
-         <div class="card-info-text">
-           <div class="card-name">{{ u.display }}</div>
-           <div class="card-handle" v-if="u.screen">@{{ u.screen }}</div>
-         </div>
-          <div class="card-count">{{ u.count }}</div>
+          <img v-if="u.avatar_url" class="card-avatar" :src="u.avatar_url" alt="" loading="lazy">
+          <div class="card-info-text">
+            <div class="card-name">{{ u.display }}</div>
+            <div class="card-handle" v-if="u.screen">@{{ u.screen }}</div>
+          </div>
+          <div class="card-count" :title="u.bio">{{ u.count }}</div>
         </div>
       </div>
     </div>
@@ -106,3 +107,14 @@ onDeactivated(() => {
   savedScroll.value = window.scrollY
 })
 </script>
+
+<style scoped>
+.card-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  margin-right: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+</style>

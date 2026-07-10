@@ -9,6 +9,8 @@ def _make_tweet(
     author_id: str = "123",
     screen_name: str = "testuser",
     name: str = "Test User",
+    full_text: str = "",
+    created_at: str = "",
     media_list: list | None = None,
     retweeted: dict | None = None,
     quoted: dict | None = None,
@@ -17,6 +19,8 @@ def _make_tweet(
         "__typename": "Tweet",
         "legacy": {
             "id_str": tweet_id,
+            "full_text": full_text,
+            "created_at": created_at,
             "extended_entities": {"media": media_list or []},
         },
         "core": {
@@ -109,6 +113,37 @@ def test_multiple_media():
     assert len(items) == 2
     assert items[0].filename == "1004_00.jpg"
     assert items[1].filename == "1004_01.png"
+
+
+def test_tweet_text_extraction():
+    tweet = _make_tweet(
+        "1005",
+        full_text="Hello, world!",
+        created_at="Mon Jan 01 00:00:00 +0000 2024",
+        media_list=[
+            {"type": "photo", "media_url_https": "https://pbs.twimg.com/media/x.jpg"},
+        ],
+    )
+    items = extract_media(tweet)
+    assert len(items) == 1
+    assert items[0].tweet_text == "Hello, world!"
+    assert items[0].tweet_created_at == "Mon Jan 01 00:00:00 +0000 2024"
+
+
+def test_multiple_media_share_tweet_text():
+    tweet = _make_tweet(
+        "1006",
+        full_text="Four pictures",
+        media_list=[
+            {"type": "photo", "media_url_https": "https://pbs.twimg.com/media/a.jpg"},
+            {"type": "photo", "media_url_https": "https://pbs.twimg.com/media/b.jpg"},
+        ],
+    )
+    items = extract_media(tweet)
+    assert len(items) == 2
+    assert items[0].tweet_text == "Four pictures"
+    assert items[1].tweet_text == "Four pictures"
+    assert items[0].tweet_id == items[1].tweet_id
 
 
 def test_retweet_media_extraction():

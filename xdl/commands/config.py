@@ -267,6 +267,10 @@ def _capture_auth_via_cdp() -> dict[str, str]:
     "--vector-mode", "vector_mode", default=None, type=click.Choice(["on", "off"]),
     help="启用/禁用 CLIP 向量搜索（需要 sentence-transformers）"
 )
+@click.option(
+    "--notify/--no-notify", "notify", default=None,
+    help="启用/禁用桌面通知（默认开启）"
+)
 def cmd_config(
     login: bool,
     auth_token: Optional[str],
@@ -277,6 +281,7 @@ def cmd_config(
     proxy: Optional[str],
     query_ids_raw: tuple,
     vector_mode: Optional[str],
+    notify: Optional[bool],
 ) -> None:
     """保存凭证和设置到 ~/.x-downloader/config.json。"""
     cfg = load_config()
@@ -317,6 +322,10 @@ def cmd_config(
         cfg["vector_mode"] = vector_mode == "on"
         status = "enabled" if cfg["vector_mode"] else "disabled"
         console.print(f"[green]Vector search {status}[/green]")
+    if notify is not None:
+        cfg["notify"] = notify
+        status = "enabled" if notify else "disabled"
+        console.print(f"[green]Desktop notifications {status}[/green]")
     save_config(cfg)
     console.print(
         f"[green]+ Config saved![/green]\n"

@@ -64,7 +64,8 @@
           class="search-hint">没有找到结果</div>
         <div v-else class="media-grid" id="search-results-grid">
           <div v-for="item in store.searchResults" :key="item.uid + item.f"
-            class="media-item" @click="goResult(item)">
+            class="media-item" @click="openLightbox(item)"
+            @contextmenu.prevent="showCtx($event, item)">
             <img :src="thumbPath(item)" loading="lazy" :alt="item.f">
             <div v-if="item.t === 'video'" class="play-ov"></div>
             <span v-if="item.score" class="media-item-date" style="opacity:1">
@@ -139,8 +140,61 @@ function clearPreview() {
   store.searchResults = []
 }
 
-function goResult(item) {
-  router.push(`/user/${encodeURIComponent(item.uid)}/${encodeURIComponent(item.f)}`)
+function openLightbox(item) {
+  const idx = store.searchResults.findIndex(i => i.uid === item.uid && i.f === item.f)
+  store.lightbox = {
+    open: true,
+    files: store.searchResults,
+    index: idx >= 0 ? idx : 0,
+    total: store.searchResults.length,
+  }
+}
+
+function showCtx(e, item) {
+  const isFav = store.isFav(item.uid, item.f)
+  const menuItems = [
+    ...(item.tid ? [{ label: '查看推文', action: 'tweet' }] : []),
+    { label: '查看用户', action: 'user' },
+    { label: isFav ? '取消收藏' : '收藏', action: 'fav' },
+    { label: '复制链接', action: 'copy' },
+  ]
+  const ctxMenu = document.getElementById('ctx-menu')
+  if (!ctxMenu) return
+  ctxMenu.innerHTML = ''
+  menuItems.forEach(menuItem => {
+    const li = document.createElement('li')
+    li.textContent = menuItem.label
+    li.addEventListener('click', () => {
+      ctxMenu.style.display = 'none'
+      if (menuItem.action === 'tweet') {
+        window.open(`https://x.com/i/status/${item.tid}`, '_blank')
+      } else if (menuItem.action === 'user') {
+        router.push(`/user/${encodeURIComponent(item.uid)}/${encodeURIComponent(item.f)}`)
+      } else if (menuItem.action === 'fav') {
+        const wasFav = store.isFav(item.uid, item.f)
+        store.toggleFav(item.uid, item)
+        const isFavNow = !wasFav
+        store.showFavToast(
+          thumbPath(item),
+          isFavNow ? '❤️ 已收藏' : '🩶 已取消收藏',
+          item.f
+        )
+      } else if (menuItem.action === 'copy') {
+        navigator.clipboard.writeText(`${THUMB_BASE.replace('/thumb', '/media')}/${encodeURIComponent(item.uid)}/${encodeURIComponent(item.f)}`)
+      }
+    })
+    ctxMenu.appendChild(li)
+  })
+  ctxMenu.style.display = 'block'
+  ctxMenu.style.left = e.clientX + 'px'
+  ctxMenu.style.top = e.clientY + 'px'
+  const closeCtx = (ev) => {
+    if (!ctxMenu.contains(ev.target)) {
+      ctxMenu.style.display = 'none'
+      document.removeEventListener('click', closeCtx)
+    }
+  }
+  setTimeout(() => document.addEventListener('click', closeCtx), 0)
 }
 
 function onPaste(e) {

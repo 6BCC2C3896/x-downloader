@@ -44,6 +44,7 @@ DEFAULT_CONFIG: dict = {
     "db_path": "",             # path to .db file; empty = output_dir/x-gallery.db
     "scan_delay": 1.0,         # seconds to wait between API pages (anti-rate-limit)
     "vector_mode": False,      # enable CLIP vector search (requires sentence-transformers)
+    "notify": True,            # desktop notifications on completion / cookie expiry
 }
 
 

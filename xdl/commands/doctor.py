@@ -11,6 +11,7 @@ from rich.table import Table
 from .._helpers import console
 from ..auth import build_headers
 from ..config import get_config_path, load_config
+from ..notify import is_enabled, notify_cookie_expired
 
 
 @click.command("doctor")
@@ -50,6 +51,8 @@ async def _run_doctor() -> None:
 
     console.print("\n[cyan]Testing API connectivity…[/cyan]")
 
+    unauthorized = False
+
     qid = cfg["query_ids"]["UserByScreenName"]
     gql_url = f"https://x.com/i/api/graphql/{qid}/UserByScreenName"
     gql_params = {
@@ -88,6 +91,7 @@ async def _run_doctor() -> None:
         return f"  [yellow]?[/yellow] {name} → {code}"
 
     async def _test_connectivity(client_proxy: str | None, label: str) -> None:
+        nonlocal unauthorized
         async with httpx.AsyncClient(
             headers=headers, follow_redirects=True, timeout=15.0, proxy=client_proxy
         ) as client:
@@ -98,6 +102,8 @@ async def _run_doctor() -> None:
                 try:
                     resp = await client.get(url, params=params)
                     console.print(_status_label(resp.status_code, f"{name} [{label}]"))
+                    if resp.status_code == 401:
+                        unauthorized = True
                     if resp.status_code == 200 and "UserByScreenName" in name:
                         try:
                             result = resp.json()["data"]["user"]["result"]
@@ -123,3 +129,6 @@ async def _run_doctor() -> None:
         "[dim]Tip: if GraphQL returns 400/404, run [bold]xdl update-ids[/bold] "
         "to auto-update query IDs[/dim]"
     )
+
+    if unauthorized and is_enabled(cfg):
+        notify_cookie_expired()

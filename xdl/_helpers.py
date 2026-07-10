@@ -11,8 +11,10 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from .config import load_config
 from .db import KVStore
 from .media_parser import MediaItem
+from .notify import is_enabled, notify_download_complete
 
 console = Console(legacy_windows=False)
 
@@ -72,6 +74,12 @@ def _print_done(downloaded: int, skipped: int, folder: "Path | None") -> None:
         title="Done ✓",
         border_style="green",
     ))
+    try:
+        cfg = load_config()
+        if is_enabled(cfg):
+            notify_download_complete(downloaded, skipped)
+    except Exception:
+        pass
 
 
 def _save_pending(db: KVStore, key: str, items: list[MediaItem]) -> None:
@@ -84,6 +92,8 @@ def _save_pending(db: KVStore, key: str, items: list[MediaItem]) -> None:
             "url": m.url,
             "filename": m.filename,
             "media_type": m.media_type,
+            "tweet_text": m.tweet_text,
+            "tweet_created_at": m.tweet_created_at,
         }
         for m in items
     ]

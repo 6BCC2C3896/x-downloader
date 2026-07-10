@@ -51,6 +51,8 @@ class FeedSpec:
                      ``start_cursor``, ``on_cursor``, ``page_delay``, ``verbose``.
     *include_retweets* / *include_quotes* — forwarded to :func:`extract_media`
                      so retweets/quotes are (by default) no longer silently dropped.
+    *author_screen_name* / *author_full_name* — author info for the top-level user.
+    *profile*      — optional user profile dict to cache (avatar_url, bio, counts).
     """
 
     target_id: str
@@ -61,6 +63,9 @@ class FeedSpec:
     iterate: Callable[..., object]
     include_retweets: bool = True
     include_quotes: bool = True
+    author_screen_name: str = ""
+    author_full_name: str = ""
+    profile: dict | None = None
 
 
 async def run_feed(
@@ -123,6 +128,14 @@ async def _run_feed_inner(
 
     async with XClient(headers, cfg["query_ids"], proxy=proxy) as client:
         spec = await resolve(client)
+
+        # Cache the top-level user's profile if the command provided one.
+        store.upsert_user(
+            spec.target_id,
+            spec.author_screen_name,
+            spec.author_full_name,
+            profile=spec.profile,
+        )
 
         cursor_key = _CURSOR_KEY.format(mode=spec.feed_mode, target_id=spec.target_id)
         newest_key = _NEWEST_KEY.format(mode=spec.feed_mode, target_id=spec.target_id)

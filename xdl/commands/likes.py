@@ -89,11 +89,11 @@ async def _run_likes(
     async def resolve(client: XClient) -> FeedSpec:
         if me_username:
             console.print(f"[cyan]Looking up @{me_username}…[/cyan]")
-            my_id, my_screen, _my_full = await client.get_user_id(me_username)
+            my_id, my_screen, _my_full, profile = await client.get_user_id(me_username)
         else:
             console.print("[cyan]Fetching your account info…[/cyan]")
             try:
-                my_id, my_screen, _my_full = await client.get_me()
+                my_id, my_screen, _my_full, profile = await client.get_me()
             except Exception as exc:
                 console.print(
                     f"[red]✗ Auto-detection failed: {exc}[/red]\n"
@@ -108,7 +108,11 @@ async def _run_likes(
             folder_name="",
             status_verb="likes",
             iterate=lambda **kw: client.iter_likes(my_id, **kw),
+            author_screen_name=my_screen,
+            author_full_name=_my_full,
+            profile=profile,
         )
+
 
     await run_feed(
         output_override=output_override, limit=limit, full=full,

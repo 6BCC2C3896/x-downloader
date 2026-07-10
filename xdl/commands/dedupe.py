@@ -28,8 +28,16 @@ from .._helpers import _fmt_bytes, console
     help="只显示感知（dHash）重复。",
 )
 @click.option(
+    "--semantic", is_flag=True, default=False,
+    help="只显示语义（CLIP）重复。",
+)
+@click.option(
     "--threshold", default=5, show_default=True, type=int,
     help="感知重复检测的汉明距离阈值。",
+)
+@click.option(
+    "--semantic-threshold", default=0.95, show_default=True, type=float,
+    help="语义重复检测的 CLIP 余弦相似度阈值。",
 )
 @click.option(
     "--delete", is_flag=True, default=False,
@@ -48,16 +56,19 @@ def cmd_dedupe(
     scan_only: bool,
     exact: bool,
     near: bool,
+    semantic: bool,
     threshold: int,
+    semantic_threshold: float,
     delete: bool,
     yes: bool,
     dry_run: bool,
 ) -> None:
     """检测并可选删除 SQLite 相册数据库中的重复媒体。
 
-    支持两种重复类型：
+    支持三种重复类型：
     - **精确**：字节完全一致（SHA-256 匹配） — 100% 精确。
     - **感知**：视觉相似（dHash 汉明距离 ≤ 阈值）。
+    - **语义**：CLIP 向量相似（≥ 语义阈值），可发现不同裁剪/水印/分辨率的内容重复。
 
     运行 ``xdl dedupe <db>`` 扫描并查看汇总报告。
     加 ``--delete`` 进入交互式逐组审查。
@@ -90,11 +101,13 @@ def cmd_dedupe(
         return
 
     # ── Phase 2: find duplicates ──
-    show_exact = not near or exact
-    show_near = not exact or near
+    show_exact = not (near or semantic) or exact
+    show_near = not (exact or semantic) or near
+    show_semantic = not (exact or near) or semantic
 
     exact_groups = []
     near_groups = []
+    semantic_groups = []
 
     if show_exact:
         with console.status("[cyan]搜索精确重复…[/cyan]"):
@@ -104,16 +117,24 @@ def cmd_dedupe(
         with console.status(f"[cyan]搜索感知重复（阈值 {threshold}）…[/cyan]"):
             near_groups = store.find_near_duplicates(threshold=threshold)
 
+    if show_semantic:
+        with console.status(f"[cyan]搜索语义重复（阈值 {semantic_threshold}）…[/cyan]"):
+            semantic_groups = store.find_semantic_duplicates(threshold=semantic_threshold)
+
     # ── Phase 3: report ──
-    _print_report(db.name, store, exact_groups, near_groups, threshold)
+    _print_report(
+        db.name, store, exact_groups, near_groups, semantic_groups,
+        threshold, semantic_threshold,
+    )
 
     # ── Phase 4: review / delete ──
     if delete or yes:
         _review_and_delete(
-            store, exact_groups, near_groups, yes=yes, dry_run=dry_run,
+            store, exact_groups, near_groups, semantic_groups,
+            yes=yes, dry_run=dry_run,
         )
     else:
-        _print_groups_detail(exact_groups, near_groups)
+        _print_groups_detail(exact_groups, near_groups, semantic_groups)
 
     store.close_all()
 
@@ -123,7 +144,9 @@ def _print_report(
     store,
     exact_groups: list[dict],
     near_groups: list[dict],
+    semantic_groups: list[dict],
     threshold: int,
+    semantic_threshold: float,
 ) -> None:
     """Print the summary report panel."""
     stats = store.get_duplicate_stats(threshold=threshold)
@@ -132,6 +155,7 @@ def _print_report(
     t.add_row("媒体总数", f"{stats['total_media']:,}")
     t.add_row("已计算 SHA-256", f"{stats['with_sha256']:,}")
     t.add_row("已计算 dHash", f"{stats['with_dhash']:,}")
+    t.add_row("已计算 CLIP 向量", f"{stats['with_embedding']:,}")
 
     t.add_row("", "")
 
@@ -151,8 +175,17 @@ def _print_report(
     t.add_row("重复文件", f"{sum(g['member_count'] for g in near_groups)} (可删 {near_deletable})")
     t.add_row("可回收空间", f"[green]{_fmt_bytes(near_reclaimable)}[/green]")
 
-    total_deletable = exact_deletable + near_deletable
-    total_reclaimable = exact_reclaimable + near_reclaimable
+    t.add_row("", "")
+
+    semantic_deletable = sum(g["deletable"] for g in semantic_groups)
+    semantic_reclaimable = sum(g.get("total_size", 0) for g in semantic_groups)
+    t.add_row("── 语义重复 ──", f"[dim](阈值 {semantic_threshold})[/dim]")
+    t.add_row("重复组", f"{len(semantic_groups)}")
+    t.add_row("重复文件", f"{sum(g['member_count'] for g in semantic_groups)} (可删 {semantic_deletable})")
+    t.add_row("可回收空间", f"[green]{_fmt_bytes(semantic_reclaimable)}[/green]")
+
+    total_deletable = exact_deletable + near_deletable + semantic_deletable
+    total_reclaimable = exact_reclaimable + near_reclaimable + semantic_reclaimable
 
     console.print(Panel(
         t,
@@ -171,13 +204,15 @@ def _print_report(
         console.print("\n[green]✓ 没有发现可删除的重复项。[/green]")
 
 
-def _print_groups_detail(exact_groups: list[dict], near_groups: list[dict]) -> None:
+def _print_groups_detail(exact_groups: list[dict], near_groups: list[dict], semantic_groups: list[dict]) -> None:
     """Print each duplicate group's members in detail."""
     all_groups = []
     if exact_groups:
         all_groups.extend([(g, "exact") for g in exact_groups])
     if near_groups:
         all_groups.extend([(g, "near") for g in near_groups])
+    if semantic_groups:
+        all_groups.extend([(g, "semantic") for g in semantic_groups])
 
     if not all_groups:
         return
@@ -185,10 +220,17 @@ def _print_groups_detail(exact_groups: list[dict], near_groups: list[dict]) -> N
     console.print()
     for i, (group, gtype) in enumerate(all_groups, 1):
         members = group["members"]
-        label = "精确重复" if gtype == "exact" else "感知重复"
+        if gtype == "exact":
+            label = "精确重复"
+        elif gtype == "near":
+            label = "感知重复"
+        else:
+            label = "语义重复"
         extra = ""
         if gtype == "near":
             extra = f"  汉明距离 {group.get('distance', '?')}"
+        elif gtype == "semantic":
+            extra = f"  相似度 {group.get('score', '?')}"
         reclaimable = group.get("total_size", 0)
 
         console.print(
@@ -218,6 +260,7 @@ def _review_and_delete(
     store,
     exact_groups: list[dict],
     near_groups: list[dict],
+    semantic_groups: list[dict],
     *,
     yes: bool,
     dry_run: bool,
@@ -228,6 +271,8 @@ def _review_and_delete(
         all_groups.extend([(g, "exact") for g in exact_groups])
     if near_groups:
         all_groups.extend([(g, "near") for g in near_groups])
+    if semantic_groups:
+        all_groups.extend([(g, "semantic") for g in semantic_groups])
 
     if not all_groups:
         console.print("[dim]没有重复组需要处理。[/dim]")
@@ -264,8 +309,17 @@ def _review_and_delete(
     auto_delete_rest = False
     for i, (group, gtype) in enumerate(all_groups, 1):
         members = group["members"]
-        label = "精确" if gtype == "exact" else "感知"
-        extra = f" 距离={group.get('distance', '?')}" if gtype == "near" else ""
+        if gtype == "exact":
+            label = "精确"
+        elif gtype == "near":
+            label = "感知"
+        else:
+            label = "语义"
+        extra = ""
+        if gtype == "near":
+            extra = f" 距离={group.get('distance', '?')}"
+        elif gtype == "semantic":
+            extra = f" 相似度={group.get('score', '?')}"
         console.print(f"[cyan]── {label}重复组 {i}/{len(all_groups)}{extra} ──[/cyan]")
 
         for j, m in enumerate(members):

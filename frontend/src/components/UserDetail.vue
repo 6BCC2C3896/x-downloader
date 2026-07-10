@@ -1,12 +1,18 @@
 <template>
   <div id="view-detail">
-    <div class="detail-header">
+  <div class="detail-header">
+    <img v-if="user?.avatar_url" class="detail-avatar" :src="user.avatar_url" alt="">
+    <div class="detail-header-text">
       <div class="detail-name">{{ user?.display || '' }}</div>
       <div class="detail-meta" v-if="user">
         <a v-if="user.screen" class="handle-link" target="_blank" rel="noopener"
           :href="`https://x.com/${encodeURIComponent(user.screen)}`">@{{ user.screen }}</a>
         <span> · {{ mediaTotal }} 项</span>
+        <span v-if="user.followers_count"> · 粉丝 {{ user.followers_count }}</span>
       </div>
+      <div class="detail-bio" v-if="user?.bio">{{ user.bio }}</div>
+    </div>
+
       <div class="filter-tabs">
         <button class="ft" :class="{ active: store.mediaFilter === 'all' }"
           @click="store.setMediaFilter('all')">全部</button>
@@ -60,13 +66,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGalleryStore } from '../stores/gallery'
 import MediaGrid from './MediaGrid.vue'
 
 const store = useGalleryStore()
 const route = useRoute()
+const fetchedUser = ref(null)
 
 const props = defineProps({
   uid: String,
@@ -76,7 +83,7 @@ const props = defineProps({
 
 const user = computed(() => {
   if (props.favMode) return { display: '收藏夹', screen: '' }
-  return store.users.find(u => u.uid === props.uid) || store.currentUser || { display: props.uid, screen: '' }
+  return store.users.find(u => u.uid === props.uid) || fetchedUser.value || store.currentUser.value || { display: props.uid, screen: '' }
 })
 
 const mediaTotal = computed(() => {
@@ -115,8 +122,27 @@ const groupedFavorites = computed(() => {
 function reloadMedia() {
   if (props.favMode) return
   if (props.uid) {
-    store.currentUser = store.users.find(u => u.uid === props.uid) || { uid: props.uid, display: props.uid, screen: '' }
+    loadUserInfo(props.uid)
     store.loadMedia(props.uid, 0, 0, store.mediaFilter, store.mediaSort)
+  }
+}
+
+async function loadUserInfo(uid) {
+  const cached = store.users.find(u => u.uid === uid)
+  if (cached) {
+    store.currentUser.value = cached
+    fetchedUser.value = null
+    return
+  }
+  try {
+    const res = await fetch(`/api/user/${encodeURIComponent(uid)}`)
+    if (res.ok) {
+      const data = await res.json()
+      fetchedUser.value = data
+      store.currentUser.value = data
+    }
+  } catch (e) {
+    console.error('loadUserInfo failed:', e)
   }
 }
 
@@ -137,3 +163,31 @@ watch(() => [store.mediaFilter, store.mediaSort], () => {
   reloadMedia()
 })
 </script>
+
+<style scoped>
+.detail-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.detail-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.detail-header-text {
+  flex: 1;
+  min-width: 0;
+}
+.detail-bio {
+  margin-top: 8px;
+  color: #A9A093;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+</style>

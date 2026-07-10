@@ -2,6 +2,7 @@
   <div class="media-grid" :class="{ 'sel-mode': store.selMode, 'masonry': store.layout === 'masonry' }">
     <div v-for="item in items" :key="item.f" class="media-item"
       :id="'mi-' + item.f"
+      :title="item.txt || ''"
       :class="{
         'sel-active': store.isSelected(itemKey(item)),
         'highlighted': highlight === item.f,
@@ -24,6 +25,7 @@
 
 <script setup>
 import { ref, onMounted, watch, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import { useGalleryStore } from '../stores/gallery'
 
 const props = defineProps({
@@ -33,6 +35,7 @@ const props = defineProps({
 })
 
 const store = useGalleryStore()
+const router = useRouter()
 const bouncingFav = ref(null)
 
 const MEDIA_BASE = '/media'
@@ -89,6 +92,7 @@ function showCtx(e, item) {
   const isFav = store.isFav(item.uid, item.f)
   const items = [
     ...(store.isImportedItem(item) ? [] : [{ label: '查看推文', action: 'tweet' }]),
+    { label: '查看用户', action: 'user' },
     { label: isFav ? '取消收藏' : '收藏', action: 'fav' },
     { label: '复制链接', action: 'copy' },
     { label: '删除', action: 'delete', danger: true },
@@ -111,9 +115,11 @@ function showCtx(e, item) {
            isFav ? '❤️ 已收藏' : '🩶 已取消收藏',
            item.f
          )
-       } else if (menuItem.action === 'tweet' && item.tid) {
-         window.open(`https://x.com/i/status/${item.tid}`, '_blank')
-       } else if (menuItem.action === 'copy') {
+        } else if (menuItem.action === 'tweet' && item.tid) {
+          window.open(`https://x.com/i/status/${item.tid}`, '_blank')
+        } else if (menuItem.action === 'user') {
+          router.push(`/user/${encodeURIComponent(item.uid)}/${encodeURIComponent(item.f)}`)
+        } else if (menuItem.action === 'copy') {
          navigator.clipboard.writeText(mediaPath(item))
        } else if (menuItem.action === 'delete') {
          const uid = item.uid

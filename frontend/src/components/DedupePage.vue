@@ -16,6 +16,10 @@
             <input type="radio" v-model="mode" value="near">
             <span>感知重复 <small>(dHash 视觉相似)</small></span>
           </label>
+          <label class="dedupe-radio">
+            <input type="radio" v-model="mode" value="semantic">
+            <span>语义重复 <small>(CLIP 向量相似)</small></span>
+          </label>
         </div>
         <div class="dedupe-setup-row" v-if="mode === 'near'">
           <label class="dedupe-threshold">
@@ -23,6 +27,14 @@
             <input type="range" min="0" max="20" v-model.number="threshold">
             <span class="threshold-value">{{ threshold }}</span>
             <small>{{ threshold <= 3 ? '严格' : threshold <= 8 ? '适中' : '宽松' }}</small>
+          </label>
+        </div>
+        <div class="dedupe-setup-row" v-if="mode === 'semantic'">
+          <label class="dedupe-threshold">
+            CLIP 相似度阈值:
+            <input type="range" min="0.90" max="0.999" step="0.001" v-model.number="semanticThreshold">
+            <span class="threshold-value">{{ semanticThreshold.toFixed(3) }}</span>
+            <small>{{ semanticThreshold >= 0.97 ? '严格' : semanticThreshold >= 0.94 ? '适中' : '宽松' }}</small>
           </label>
         </div>
         <button class="dedupe-start-btn" @click="startAnalysis" :disabled="loading">
@@ -33,8 +45,9 @@
       <!-- Results summary bar -->
       <div class="dedupe-results-bar" v-if="analyzed && !loading">
         <span class="dedupe-mode-tag">
-          {{ mode === 'exact' ? '精确重复' : '感知重复' }}
+          {{ mode === 'exact' ? '精确重复' : mode === 'near' ? '感知重复' : '语义重复' }}
           <small v-if="mode === 'near'">(距离 ≤ {{ threshold }})</small>
+          <small v-if="mode === 'semantic'">(相似度 ≥ {{ semanticThreshold.toFixed(3) }})</small>
         </span>
         <span v-if="groups.length > 0" class="dedupe-summary-text">
           {{ groups.length }} 组 · {{ totalMembers }} 张 · 默认删除 {{ totalMarked }} 张
@@ -47,7 +60,8 @@
     <!-- No data -->
     <div v-if="analyzed && !loading && groups.length === 0" class="dedupe-empty">
       <template v-if="mode === 'exact'">没有检测到精确重复</template>
-      <template v-else>没有检测到感知重复，可尝试增大阈值</template>
+      <template v-else-if="mode === 'near'">没有检测到感知重复，可尝试增大阈值</template>
+      <template v-else>没有检测到语义重复，可尝试降低阈值或先计算 CLIP 向量</template>
     </div>
 
     <!-- Duplicate groups -->
@@ -55,7 +69,7 @@
       <div v-for="(group, gi) in groups" :key="gi" class="dup-group">
         <div class="dup-group-header">
           <span class="dup-group-type">
-            {{ mode === 'exact' ? '完全相同' : '汉明距离 ' + (group.distance ?? '?') }}
+            {{ mode === 'exact' ? '完全相同' : mode === 'near' ? '汉明距离 ' + (group.distance ?? '?') : '相似度 ' + (group.score ?? '?') }}
           </span>
           <span class="dup-group-count">{{ group.member_count }} 张</span>
           <span class="dup-group-reclaim">
@@ -150,6 +164,7 @@ const THUMB_BASE = '/thumb'
 
 const mode = ref('exact')
 const threshold = ref(5)
+const semanticThreshold = ref(0.95)
 const loading = ref(false)
 const analyzed = ref(false)
 const groups = ref([])
@@ -258,9 +273,12 @@ async function startAnalysis() {
   groups.value = []
   marks.value = {}
   try {
-    const url = mode.value === 'exact'
-      ? '/api/dedupe/exact'
-      : `/api/dedupe/near?threshold=${threshold.value}`
+    let url = '/api/dedupe/exact'
+    if (mode.value === 'near') {
+      url = `/api/dedupe/near?threshold=${threshold.value}`
+    } else if (mode.value === 'semantic') {
+      url = `/api/dedupe/semantic?threshold=${semanticThreshold.value}`
+    }
     const res = await fetch(url)
     const data = await res.json()
     groups.value = data.groups || []

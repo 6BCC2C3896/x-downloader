@@ -21,6 +21,7 @@ from .commands.gallery_cmd import cmd_gallery
 from .commands.import_folder import cmd_import_folder
 from .commands.likes import cmd_likes
 from .commands.merge_db import cmd_merge_db
+from .commands.refresh_tweets import cmd_refresh_tweets
 from .commands.serve_cmd import cmd_serve
 from .commands.stats import cmd_rebuild_stats, cmd_stats
 from .commands.thumbs import cmd_thumbs
@@ -53,6 +54,7 @@ cli.add_command(cmd_export)
 cli.add_command(cmd_vacuum)
 cli.add_command(cmd_dedupe)
 cli.add_command(cmd_import_folder)
+cli.add_command(cmd_refresh_tweets)
 
 
 def main() -> None:

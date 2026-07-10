@@ -26,8 +26,9 @@ class SQLiteStore:
     #   1 — base tables (users, media, thumbnails, settings, user_stats,
     #       image_embeddings) + triggers
     #   2 — add sha256 + dhash columns to media (deduplication)
-    #   3 — add dim column to image_embeddings (CLIP embedding dimension)
-    _SCHEMA_VERSION = 3
+    #   4 — add tweets table (tweet text stored once per tweet) and extend users
+    #       with profile fields (avatar_url, bio, followers_count, following_count)
+    _SCHEMA_VERSION = 4
 
     # Dimension used by the default CLIP model
     # (OFA-Sys/chinese-clip-vit-base-patch16). The sqlite-vec vec0 index is
@@ -119,11 +120,24 @@ class SQLiteStore:
         with self._conn() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS users (
-                    id           INTEGER PRIMARY KEY,
-                    user_id      TEXT UNIQUE NOT NULL,
-                    screen_name  TEXT,
-                    display_name TEXT
+                    id             INTEGER PRIMARY KEY,
+                    user_id        TEXT UNIQUE NOT NULL,
+                    screen_name    TEXT,
+                    display_name   TEXT,
+                    avatar_url     TEXT,
+                    bio            TEXT,
+                    followers_count INTEGER,
+                    following_count INTEGER,
+                    profile_cached_at TEXT
                 );
+
+                CREATE TABLE IF NOT EXISTS tweets (
+                    tweet_id    TEXT PRIMARY KEY,
+                    user_id     TEXT NOT NULL,
+                    text        TEXT,
+                    created_at  TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_tweets_user ON tweets(user_id);
 
                 CREATE TABLE IF NOT EXISTS media (
                     id            INTEGER PRIMARY KEY,
@@ -236,6 +250,32 @@ class SQLiteStore:
                     WHERE dim IS NULL
                 """)
                 version = 3
+
+            if version < 4:
+                # Add tweets table to store tweet text once per tweet.
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS tweets (
+                        tweet_id   TEXT PRIMARY KEY,
+                        user_id    TEXT NOT NULL,
+                        text       TEXT,
+                        created_at TEXT
+                    )
+                """)
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_tweets_user ON tweets(user_id)")
+
+                # Extend users table with cached profile fields.
+                user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+                if "avatar_url" not in user_cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN avatar_url TEXT")
+                if "bio" not in user_cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN bio TEXT")
+                if "followers_count" not in user_cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN followers_count INTEGER")
+                if "following_count" not in user_cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN following_count INTEGER")
+                if "profile_cached_at" not in user_cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN profile_cached_at TEXT")
+                version = 4
 
             # Persist current schema version.
             conn.execute(
@@ -363,31 +403,130 @@ class SQLiteStore:
         user_id: str,
         screen_name: str,
         display_name: str,
+        profile: dict | None = None,
     ) -> None:
-        """Insert or update a user record."""
+        """Insert or update a user record, optionally caching profile fields."""
+        if profile is None:
+            # Only update basic fields; preserve any cached profile columns.
+            with self._conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO users (user_id, screen_name, display_name)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        screen_name  = excluded.screen_name,
+                        display_name = excluded.display_name
+                    """,
+                    (user_id, screen_name, display_name),
+                )
+            return
+
+        avatar_url = profile.get("avatar_url", "")
+        bio = profile.get("bio", "")
+        followers_count = profile.get("followers_count", 0)
+        following_count = profile.get("following_count", 0)
         with self._conn() as conn:
             conn.execute(
                 """
-                INSERT INTO users (user_id, screen_name, display_name)
-                VALUES (?, ?, ?)
+                INSERT INTO users
+                    (user_id, screen_name, display_name, avatar_url, bio,
+                     followers_count, following_count, profile_cached_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
                 ON CONFLICT(user_id) DO UPDATE SET
-                    screen_name  = excluded.screen_name,
-                    display_name = excluded.display_name
+                    screen_name        = excluded.screen_name,
+                    display_name       = excluded.display_name,
+                    avatar_url         = excluded.avatar_url,
+                    bio                = excluded.bio,
+                    followers_count    = excluded.followers_count,
+                    following_count    = excluded.following_count,
+                    profile_cached_at  = excluded.profile_cached_at
                 """,
-                (user_id, screen_name, display_name),
+                (user_id, screen_name, display_name, avatar_url, bio,
+                 followers_count, following_count),
             )
+
+    def upsert_tweet(
+        self,
+        tweet_id: str,
+        user_id: str,
+        text: str = "",
+        created_at: str = "",
+        *,
+        update_existing: bool = False,
+    ) -> None:
+        """Insert or update a tweet record.
+
+        *update_existing* controls whether an existing row is overwritten.
+        When False (default), existing rows are left untouched.
+        """
+        with self._conn() as conn:
+            if update_existing:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO tweets (tweet_id, user_id, text, created_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (tweet_id, user_id, text or "", created_at or ""),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO tweets (tweet_id, user_id, text, created_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (tweet_id, user_id, text or "", created_at or ""),
+                )
+
+    def list_tweet_ids(self) -> list[dict]:
+        """Return all distinct tweet IDs referenced by media rows.
+
+        Returns dicts with keys: ``tweet_id``, ``user_id``, ``has_text``
+        (True if a non-empty text exists in the tweets table).
+        """
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT m.tweet_id, m.user_id,
+                       CASE WHEN t.tweet_id IS NOT NULL AND COALESCE(t.text, '') != ''
+                            THEN 1 ELSE 0 END AS has_text
+                FROM media m
+                LEFT JOIN tweets t ON t.tweet_id = m.tweet_id
+                ORDER BY m.tweet_id DESC
+                """
+            ).fetchall()
+        return [
+            {"tweet_id": r["tweet_id"], "user_id": r["user_id"], "has_text": bool(r["has_text"])}
+            for r in rows
+        ]
+
+    def count_tweets_missing_text(self) -> int:
+        """Count media rows whose tweet has no text stored yet."""
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS n
+                FROM media m
+                LEFT JOIN tweets t ON t.tweet_id = m.tweet_id
+                WHERE t.tweet_id IS NULL OR COALESCE(t.text, '') = ''
+                """
+            ).fetchone()
+        return int(row["n"]) if row else 0
 
     def get_user(self, user_id: str) -> dict | None:
         """Return a user record by user_id, or None if not found."""
         with self._conn() as conn:
             row = conn.execute(
-                "SELECT user_id, screen_name, display_name FROM users WHERE user_id=?",
+                """
+                SELECT user_id, screen_name, display_name, avatar_url, bio,
+                       followers_count, following_count, profile_cached_at
+                FROM users WHERE user_id=?
+                """,
                 (user_id,),
             ).fetchone()
         return dict(row) if row else None
 
     def save(self, item: MediaItem, data: bytes) -> None:
-        """Store a downloaded media item as a BLOB (upserts author record in same transaction)."""
+        """Store a downloaded media item as a BLOB (upserts author record and tweet in same transaction)."""
         with self._conn() as conn:
             conn.execute(
                 """
@@ -398,6 +537,13 @@ class SQLiteStore:
                     display_name = excluded.display_name
                 """,
                 (item.author_id, item.author_screen_name, item.author_full_name),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO tweets (tweet_id, user_id, text, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (item.tweet_id, item.author_id, item.tweet_text or "", item.tweet_created_at or ""),
             )
             conn.execute(
                 """
@@ -424,9 +570,17 @@ class SQLiteStore:
         media_type: str,
         url: str,
         data: bytes,
+        tweet_text: str = "",
     ) -> None:
         """Low-level insert: store raw bytes without a MediaItem object."""
         with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO tweets (tweet_id, user_id, text, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (tweet_id, user_id, tweet_text or "", ""),
+            )
             conn.execute(
                 """
                 INSERT OR IGNORE INTO media
@@ -445,7 +599,8 @@ class SQLiteStore:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT s.user_id, u.screen_name, u.display_name,
+                SELECT s.user_id, u.screen_name, u.display_name, u.avatar_url, u.bio,
+                       u.followers_count, u.following_count, u.profile_cached_at,
                        s.media_count, s.latest_at
                 FROM user_stats s
                 JOIN users u ON u.user_id = s.user_id
@@ -460,7 +615,8 @@ class SQLiteStore:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT u.user_id, u.screen_name, u.display_name,
+                SELECT u.user_id, u.screen_name, u.display_name, u.avatar_url, u.bio,
+                       u.followers_count, u.following_count, u.profile_cached_at,
                        COALESCE(s.media_count, 0) AS media_count, s.latest_at
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.user_id
@@ -474,7 +630,8 @@ class SQLiteStore:
         with self._conn() as conn:
             users_rows = conn.execute(
                 """
-                SELECT s.user_id, u.screen_name, u.display_name,
+                SELECT s.user_id, u.screen_name, u.display_name, u.avatar_url, u.bio,
+                       u.followers_count, u.following_count, u.profile_cached_at,
                        s.media_count, s.latest_at
                 FROM user_stats s
                 JOIN users u ON u.user_id = s.user_id
@@ -575,7 +732,8 @@ class SQLiteStore:
             params.extend([pat, pat, pat])
 
         sql_users = f"""
-            SELECT s.user_id, u.screen_name, u.display_name,
+            SELECT s.user_id, u.screen_name, u.display_name, u.avatar_url, u.bio,
+                   u.followers_count, u.following_count, u.profile_cached_at,
                    s.media_count, s.latest_at
             FROM user_stats s
             JOIN users u ON u.user_id = s.user_id
@@ -629,7 +787,13 @@ class SQLiteStore:
         """Return metadata (no BLOB) for all files belonging to *user_id*."""
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT filename, media_type, tweet_id FROM media WHERE user_id=? ORDER BY id",
+                """
+                SELECT m.filename, m.media_type, m.tweet_id, t.text AS tweet_text
+                FROM media m
+                LEFT JOIN tweets t ON t.tweet_id = m.tweet_id
+                WHERE m.user_id = ?
+                ORDER BY m.id
+                """,
                 (user_id,),
             ).fetchall()
         return [dict(r) for r in rows]
@@ -639,11 +803,12 @@ class SQLiteStore:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT m.filename, m.media_type, m.tweet_id,
-                       CASE WHEN t.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
+                SELECT m.filename, m.media_type, m.tweet_id, t.text AS tweet_text,
+                       CASE WHEN th.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
                 FROM media m
-                LEFT JOIN thumbnails t
-                       ON t.user_id = m.user_id AND t.filename = m.filename
+                LEFT JOIN tweets t ON t.tweet_id = m.tweet_id
+                LEFT JOIN thumbnails th
+                       ON th.user_id = m.user_id AND th.filename = m.filename
                 WHERE m.user_id = ?
                 ORDER BY m.id
                 """,
@@ -700,11 +865,12 @@ class SQLiteStore:
             order_sql = "m.id DESC"
 
         sql = f"""
-            SELECT m.filename, m.media_type, m.tweet_id,
-                   CASE WHEN t.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
+            SELECT m.filename, m.media_type, m.tweet_id, t.text AS tweet_text,
+                   CASE WHEN th.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
             FROM media m
-            LEFT JOIN thumbnails t
-                   ON t.user_id = m.user_id AND t.filename = m.filename
+            LEFT JOIN tweets t ON t.tweet_id = m.tweet_id
+            LEFT JOIN thumbnails th
+                   ON th.user_id = m.user_id AND th.filename = m.filename
             {where}
             ORDER BY {order_sql}
             LIMIT ? OFFSET ?
@@ -746,11 +912,12 @@ class SQLiteStore:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT m.filename, m.media_type, m.tweet_id,
-                       CASE WHEN t.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
+                SELECT m.filename, m.media_type, m.tweet_id, t.text AS tweet_text,
+                       CASE WHEN th.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
                 FROM media m
-                LEFT JOIN thumbnails t
-                       ON t.user_id = m.user_id AND t.filename = m.filename
+                LEFT JOIN tweets t ON t.tweet_id = m.tweet_id
+                LEFT JOIN thumbnails th
+                       ON th.user_id = m.user_id AND th.filename = m.filename
                 WHERE m.user_id = ?
                 ORDER BY m.id DESC
                 LIMIT ?
@@ -1048,7 +1215,8 @@ class SQLiteStore:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT u.user_id, u.screen_name, u.display_name,
+                SELECT u.user_id, u.screen_name, u.display_name, u.avatar_url, u.bio,
+                       u.followers_count, u.following_count, u.profile_cached_at,
                        COUNT(m.id) AS file_count,
                        COALESCE(SUM(LENGTH(m.data)), 0) AS total_bytes,
                        SUM(CASE WHEN m.media_type='photo' THEN 1 ELSE 0 END) AS photo_count,
@@ -1583,6 +1751,128 @@ class SQLiteStore:
         groups.sort(key=lambda g: g["total_size"], reverse=True)
         return groups
 
+    def find_semantic_duplicates(
+        self,
+        threshold: float = 0.95,
+    ) -> list[dict]:
+        """Find groups of semantically similar images via CLIP embeddings.
+
+        This catches content duplicates that look different at the pixel level
+        (different crops, watermarks, resolutions, compression artefacts) but
+        are understood by the CLIP model as the same image.
+
+        Returns same structure as :meth:`find_near_duplicates` but with
+        ``"type": "semantic"`` and a ``"score"`` field on each group (the
+        minimum similarity within the group).
+        """
+        import numpy as np
+
+        from .phash import _UnionFind
+
+        user_ids, filenames, embeddings, meta, dims = self.get_all_embeddings_with_meta()
+        n = len(embeddings)
+        if n < 2:
+            return []
+
+        # Stack embeddings into (N, D) matrix. All CLIP embeddings are L2-normalized,
+        # so cosine similarity is just the dot product.
+        matrix = np.stack([np.frombuffer(e, dtype=np.float32) for e in embeddings])
+        uf = _UnionFind()
+
+        # For small collections, one N×N matrix is fastest. For larger ones, scan
+        # row by row so peak memory stays roughly O(N×D) instead of O(N²).
+        BATCH = 2000
+        if n <= BATCH:
+            sim = matrix @ matrix.T
+            np.fill_diagonal(sim, 0.0)
+            pairs = np.argwhere(sim > threshold)
+            for i, j in pairs:
+                uf.union(int(i), int(j))
+        else:
+            for i in range(n):
+                row_sim = matrix[i] @ matrix.T
+                row_sim[i] = 0.0
+                matches = np.where(row_sim > threshold)[0]
+                for j in matches:
+                    if j > i:
+                        uf.union(int(i), int(j))
+
+        groups_map = uf.groups()
+        if not groups_map:
+            return []
+
+        # Collect indices that belong to multi-item groups.
+        member_indices: list[int] = []
+        seen_indices: set[int] = set()
+        for root, members in groups_map.items():
+            if len(members) < 2:
+                continue
+            for idx in members:
+                idx = int(idx)
+                if idx not in seen_indices:
+                    seen_indices.add(idx)
+                    member_indices.append(idx)
+
+        if not member_indices:
+            return []
+
+        # Batch fetch media/user metadata for group members.
+        pairs = [(user_ids[i], filenames[i]) for i in member_indices]
+        values_sql = ",".join(f"({i}, ?, ?)" for i in range(len(pairs)))
+        params = [v for pair in pairs for v in pair]
+        with self._conn() as conn:
+            rows = conn.execute(
+                f"""
+                WITH pairs(n, user_id, filename) AS (VALUES {values_sql})
+                SELECT p.n, m.id, m.user_id, m.filename, m.tweet_id, m.media_type,
+                       m.downloaded_at, LENGTH(m.data) AS size,
+                       u.screen_name, u.display_name
+                FROM pairs p
+                LEFT JOIN media m ON m.user_id = p.user_id AND m.filename = p.filename
+                LEFT JOIN users u ON u.user_id = p.user_id
+                """,
+                params,
+            ).fetchall()
+
+        index_to_row = {int(r["n"]): dict(r) for r in rows}
+
+        groups: list[dict] = []
+        for root, members in groups_map.items():
+            if len(members) < 2:
+                continue
+            group_members: list[dict] = []
+            for idx in members:
+                row = index_to_row.get(int(idx))
+                if row:
+                    group_members.append(row)
+            if len(group_members) < 2:
+                continue
+            group_members.sort(key=lambda m: (m.get("downloaded_at") or "", m["id"]))
+
+            # Compute the minimum pairwise similarity in this group.
+            idxs = [member_indices.index(int(idx)) for idx in members if int(idx) in index_to_row]
+            if len(idxs) >= 2:
+                sub = matrix[idxs]
+                sub_sim = sub @ sub.T
+                np.fill_diagonal(sub_sim, 1.0)
+                min_score = round(float(sub_sim.min()), 4)
+            else:
+                min_score = 0.0
+
+            total_size = sum(m.get("size") or 0 for m in group_members)
+            groups.append({
+                "type": "semantic",
+                "distance": 0,
+                "score": min_score,
+                "member_count": len(group_members),
+                "total_size": total_size,
+                "members": group_members,
+                "deletable": len(group_members) - 1,
+            })
+
+        groups.sort(key=lambda g: g["total_size"], reverse=True)
+        return groups
+
     def get_duplicate_stats(self, threshold: int = 5) -> dict:
         """Return a summary of duplicate statistics without full group details."""
         with self._conn() as conn:
@@ -1592,6 +1882,9 @@ class SQLiteStore:
             ).fetchone()["n"]
             with_dhash = conn.execute(
                 "SELECT COUNT(*) AS n FROM media WHERE dhash IS NOT NULL"
+            ).fetchone()["n"]
+            with_embedding = conn.execute(
+                "SELECT COUNT(*) AS n FROM image_embeddings"
             ).fetchone()["n"]
 
             exact_groups = conn.execute(
@@ -1615,11 +1908,13 @@ class SQLiteStore:
             ).fetchone()["n"]
 
         near_groups = self.find_near_duplicates(threshold=threshold)
+        semantic_groups = self.find_semantic_duplicates()
 
         return {
             "total_media": total_media,
             "with_sha256": with_sha,
             "with_dhash": with_dhash,
+            "with_embedding": with_embedding,
             "exact_groups": exact_groups,
             "exact_items": exact_items,
             "exact_deletable": exact_items - exact_groups if exact_groups else 0,
@@ -1627,6 +1922,10 @@ class SQLiteStore:
             "near_items": sum(g["member_count"] for g in near_groups),
             "near_deletable": sum(g["deletable"] for g in near_groups),
             "near_reclaimable": sum(g["total_size"] for g in near_groups),
+            "semantic_groups": len(semantic_groups),
+            "semantic_items": sum(g["member_count"] for g in semantic_groups),
+            "semantic_deletable": sum(g["deletable"] for g in semantic_groups),
+            "semantic_reclaimable": sum(g["total_size"] for g in semantic_groups),
         }
 
     def update_media_hashes(self, rowid: int, sha256: str, dhash: int | None) -> None:
@@ -1682,18 +1981,32 @@ class SQLiteStore:
         try:
             with self._conn() as dst:
                 # users
-                for row in src_conn.execute("SELECT user_id, screen_name, display_name FROM users"):
+                for row in src_conn.execute(
+                    "SELECT user_id, screen_name, display_name, avatar_url, bio, "
+                    "followers_count, following_count, profile_cached_at FROM users"
+                ):
                     cur = dst.execute(
                         """
-                        INSERT INTO users (user_id, screen_name, display_name)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(user_id) DO UPDATE SET
-                            screen_name  = excluded.screen_name,
-                            display_name = excluded.display_name
+                        INSERT OR IGNORE INTO users
+                            (user_id, screen_name, display_name, avatar_url, bio,
+                             followers_count, following_count, profile_cached_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (row["user_id"], row["screen_name"], row["display_name"]),
+                        (
+                            row["user_id"], row["screen_name"], row["display_name"],
+                            row["avatar_url"], row["bio"],
+                            row["followers_count"], row["following_count"], row["profile_cached_at"],
+                        ),
                     )
                     counts["users"] += cur.rowcount
+
+                # tweets
+                for row in src_conn.execute("SELECT tweet_id, user_id, text, created_at FROM tweets"):
+                    cur = dst.execute(
+                        "INSERT OR IGNORE INTO tweets (tweet_id, user_id, text, created_at) VALUES (?, ?, ?, ?)",
+                        (row["tweet_id"], row["user_id"], row["text"], row["created_at"]),
+                    )
+                    counts["tweets"] = counts.get("tweets", 0) + cur.rowcount
 
                 # media
                 for row in src_conn.execute(

@@ -15,6 +15,8 @@ class MediaItem:
     url: str
     filename: str
     media_type: str  # "photo" | "animated_gif" | "video"
+    tweet_text: str = ""
+    tweet_created_at: str = ""
 
 
 def _safe_name(name: str) -> str:
@@ -84,6 +86,8 @@ def _extract_media_from_tweet(
 
     media_list: list[dict] = legacy.get("extended_entities", {}).get("media", [])
     items: list[MediaItem] = []
+    tweet_text: str = legacy.get("full_text", "")
+    tweet_created_at: str = legacy.get("created_at", "")
 
     for idx, media in enumerate(media_list):
         mtype = media.get("type", "")
@@ -102,6 +106,8 @@ def _extract_media_from_tweet(
                 url=url,
                 filename=f"{tweet_id}_{idx:02d}.{ext}",
                 media_type="photo",
+                tweet_text=tweet_text,
+                tweet_created_at=tweet_created_at,
             ))
 
         elif mtype in ("animated_gif", "video"):
@@ -121,6 +127,8 @@ def _extract_media_from_tweet(
                 url=best["url"],
                 filename=f"{tweet_id}_{idx:02d}.mp4",
                 media_type=mtype,
+                tweet_text=tweet_text,
+                tweet_created_at=tweet_created_at,
             ))
 
     # Recurse into retweet and quote tweet to pick up their media too.

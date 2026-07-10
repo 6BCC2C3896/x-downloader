@@ -106,10 +106,10 @@ export const useGalleryStore = defineStore('gallery', () => {
   const dlLog = ref([])
 
   // ── 去重 ──
-  const dedupeTab = ref('exact')      // 'exact' | 'near'
+  const dedupeTab = ref('exact')      // 'exact' | 'near' | 'semantic'
   const dedupeGroups = ref([])
   const dedupeStats = ref(null)
-  const dedupeMode = ref('exact')
+  const dedupeMode = ref('exact')       // backward compat alias
   const dedupeLoading = ref(false)
   const dedupeSelected = ref({})      // { 'uid\x00filename': true }
 

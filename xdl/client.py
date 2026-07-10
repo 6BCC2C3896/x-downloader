@@ -130,8 +130,8 @@ class XClient:
     # Public API
     # ------------------------------------------------------------------
 
-    async def get_user_id(self, screen_name: str) -> tuple[str, str, str]:
-        """Return (user_id, canonical_screen_name, full_name) for a given screen name."""
+    async def get_user_id(self, screen_name: str) -> tuple[str, str, str, dict]:
+        """Return (user_id, canonical_screen_name, full_name, profile) for a given screen name."""
         qid = self._query_ids["UserByScreenName"]
         url = f"{_BASE}/i/api/graphql/{qid}/UserByScreenName"
         variables = {"screen_name": screen_name, "withSafetyModeUserFields": True}
@@ -160,10 +160,17 @@ class XClient:
             or result.get("legacy", {}).get("name")
             or canonical
         )
-        return user_id, canonical, full_name
+        legacy: dict = result.get("legacy", {})
+        profile: dict = {
+            "avatar_url": legacy.get("profile_image_url_https", ""),
+            "bio": legacy.get("description", ""),
+            "followers_count": legacy.get("followers_count", 0) or 0,
+            "following_count": legacy.get("friends_count", 0) or 0,
+        }
+        return user_id, canonical, full_name, profile
 
-    async def get_me(self) -> tuple[str, str, str]:
-        """Return (user_id, screen_name) of the authenticated user via GraphQL Viewer query."""
+    async def get_me(self) -> tuple[str, str, str, dict]:
+        """Return (user_id, screen_name, full_name, profile) of the authenticated user via GraphQL Viewer query."""
         qid = self._query_ids.get("Viewer", "_8ClT24oZ8tpylf_OSuNdg")
         url = f"{_BASE}/i/api/graphql/{qid}/Viewer"
         params = {
@@ -199,7 +206,14 @@ class XClient:
             or result.get("legacy", {}).get("name")
             or screen_name
         )
-        return user_id, screen_name, full_name
+        legacy: dict = result.get("legacy", {})
+        profile: dict = {
+            "avatar_url": legacy.get("profile_image_url_https", ""),
+            "bio": legacy.get("description", ""),
+            "followers_count": legacy.get("followers_count", 0) or 0,
+            "following_count": legacy.get("friends_count", 0) or 0,
+        }
+        return user_id, screen_name, full_name, profile
 
     async def iter_user_tweets(
         self,
