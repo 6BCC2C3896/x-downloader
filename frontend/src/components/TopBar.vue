@@ -23,6 +23,7 @@
     <button class="ft" @click="$router.push('/dedupe')" title="重复检测">去重</button>
     <button class="ft" style="display:inline-flex" @click="store.toggleDlPanel()" title="下载/更新">&#8681; 更新</button>
     <button v-if="store.dlExitCode === 0" class="ft" @click="location.reload()" title="刷新画廊">&#8635; 刷新</button>
+    <button class="ft" @click="store.toggleTheme()" title="切换主题">{{ store.theme === 'dark' ? '&#9728;' : '&#9790;' }}</button>
     <span class="meta" id="topbar-meta">{{ metaText }}</span>
   </div>
 </template>

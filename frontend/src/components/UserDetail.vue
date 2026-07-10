@@ -22,6 +22,11 @@
         <button class="st" :class="{ active: store.mediaSort === 'asc' }"
           @click="store.setMediaSort('asc')">最早发布</button>
         <span class="sort-divider">|</span>
+        <button class="st" :class="{ active: store.layout === 'grid' }"
+          @click="store.setLayout('grid')">网格</button>
+        <button class="st" :class="{ active: store.layout === 'masonry' }"
+          @click="store.setLayout('masonry')">瀑布</button>
+        <span class="sort-divider">|</span>
         <button class="ft" @click="store.toggleSelMode()">多选</button>
         <template v-if="store.favView">
           <span class="sort-divider">|</span>
@@ -37,7 +42,20 @@
     <div v-if="store.loadingMedia" class="media-grid">
       <div v-for="i in 12" :key="i" class="skeleton-media"></div>
     </div>
-    <MediaGrid v-else :items="mediaItems" :highlight="props.filename" />
+    <template v-else-if="store.favView && store.favLayout === 'grouped'">
+      <div v-for="grp in groupedFavorites" :key="grp.uid">
+        <div class="fav-group-head">
+          <span class="fav-group-name">{{ grp.display || grp.uid }}</span>
+          <span class="fav-group-handle">
+            <a v-if="grp.screen" target="_blank" rel="noopener"
+              :href="`https://x.com/${encodeURIComponent(grp.screen)}`">@{{ grp.screen }}</a>
+          </span>
+          <span class="fav-group-count">{{ grp.items.length }} 项</span>
+        </div>
+        <MediaGrid :items="grp.items" />
+      </div>
+    </template>
+    <MediaGrid v-else :items="mediaItems" :highlight="props.filename" :total="mediaTotal" />
   </div>
 </template>
 
@@ -58,7 +76,7 @@ const props = defineProps({
 
 const user = computed(() => {
   if (props.favMode) return { display: '收藏夹', screen: '' }
-  return store.users.find(u => u.uid === props.uid) || store.currentUser
+  return store.users.find(u => u.uid === props.uid) || store.currentUser || { display: props.uid, screen: '' }
 })
 
 const mediaTotal = computed(() => {
@@ -69,15 +87,35 @@ const mediaTotal = computed(() => {
 const mediaItems = computed(() => {
   if (props.favMode) {
     return Object.values(store.favorites).map(fav => ({
-      f: fav.f, t: fav.t, ts: fav.ts, tid: fav.tid, uid: fav.uid
+      f: fav.f, t: fav.t, ts: fav.ts, tid: fav.tid, uid: fav.uid, ht: fav.ht
     }))
   }
   return store.currentMedia
 })
 
+const groupedFavorites = computed(() => {
+  if (!props.favMode || store.favLayout !== 'grouped') return []
+  const map = {}
+  for (const fav of Object.values(store.favorites)) {
+    const uid = fav.uid || 'unknown'
+    if (!map[uid]) {
+      const u = store.users.find(u => u.uid === uid)
+      map[uid] = {
+        uid,
+        display: fav.display || u?.display || uid,
+        screen: fav.screen || u?.screen || '',
+        items: [],
+      }
+    }
+    map[uid].items.push({ f: fav.f, t: fav.t, ts: fav.ts, tid: fav.tid, uid: fav.uid, ht: fav.ht })
+  }
+  return Object.values(map).sort((a, b) => b.items.length - a.items.length)
+})
+
 function reloadMedia() {
   if (props.favMode) return
   if (props.uid) {
+    store.currentUser = store.users.find(u => u.uid === props.uid) || { uid: props.uid, display: props.uid, screen: '' }
     store.loadMedia(props.uid, 0, 0, store.mediaFilter, store.mediaSort)
   }
 }

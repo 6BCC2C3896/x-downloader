@@ -1,4 +1,4 @@
-"""'gallery' command — legacy stub (folder mode removed)."""
+"""'gallery' 命令 — 旧版占位命令（文件夹模式已移除）。"""
 from __future__ import annotations
 
 from typing import Optional
@@ -9,13 +9,13 @@ from .._helpers import console
 
 
 @click.command("gallery")
-@click.option("--output", default=None, help="(deprecated — folder mode removed)")
+@click.option("--output", default=None, help="（已废弃 — 文件夹模式已移除）")
 def cmd_gallery(output: Optional[str]) -> None:
-    """(Deprecated) Folder-mode gallery generation has been removed.
+    """（已废弃）文件夹模式相册生成已移除。
 
-    Use ``xdl serve <db>`` to browse a SQLite gallery database in the browser.
+    请使用 ``xdl serve <db>`` 在浏览器中浏览 SQLite 相册数据库。
     """
     console.print(
-        "[yellow]The 'gallery' command is deprecated — folder mode has been removed.[/yellow]\n"
-        "Use [bold]xdl serve <db>[/bold] to browse your media gallery instead."
+        "[yellow]'gallery' 命令已废弃 — 文件夹模式已移除。[/yellow]\n"
+        "请改用 [bold]xdl serve <db>[/bold] 在浏览器中浏览媒体相册。"
     )

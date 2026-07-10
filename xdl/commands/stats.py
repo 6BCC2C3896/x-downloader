@@ -1,4 +1,4 @@
-"""'stats' command — show download statistics from a SQLite gallery DB."""
+"""'stats' 命令 — 显示 SQLite 相册数据库的下载统计。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,9 +14,9 @@ from ..config import load_config
 @click.command("stats")
 @click.argument("db", required=False, default=None)
 def cmd_stats(db: Optional[str]) -> None:
-    """Show download statistics from a SQLite gallery DB.
+    """显示 SQLite 相册数据库的下载统计。
 
-    DB defaults to the db_path in config (or output_dir/x-gallery.db).
+    DB 默认使用 config 中的 db_path（或 output_dir/x-gallery.db）。
     """
     from ..store import SQLiteStore
 
@@ -33,18 +33,18 @@ def cmd_stats(db: Optional[str]) -> None:
 
     if not db_path or not db_path.is_file():
         console.print(
-            "[red]✗ DB not found.[/red] "
-            "Pass a [bold].db[/bold] file or set [bold]config --db[/bold]."
+            "[red]✗ 未找到数据库。[/red] "
+            "传入 [bold].db[/bold] 文件或设置 [bold]config --db[/bold]。"
         )
         raise SystemExit(1)
 
     store = SQLiteStore(db_path)
     users = store.list_users_with_stats()
     if not users:
-        console.print("[yellow]No data found in the database.[/yellow]")
+        console.print("[yellow]数据库中没有数据。[/yellow]")
         return
 
-    table = Table(title=f"X Gallery Stats — {db_path.name}", show_lines=False)
+    table = Table(title=f"X Gallery 统计 — {db_path.name}", show_lines=False)
     table.add_column("用户", style="bold", no_wrap=True)
     table.add_column("@Handle", style="dim")
     table.add_column("合计", justify="right")
@@ -87,7 +87,7 @@ def cmd_stats(db: Optional[str]) -> None:
 @click.command("rebuild-stats")
 @click.argument("db", required=False, default=None)
 def cmd_rebuild_stats(db: Optional[str]) -> None:
-    """Rebuild the user_stats cache table (use after upgrading or if `serve` is slow)."""
+    """重建 user_stats 缓存表（升级后或 serve 变慢时使用）。"""
     from ..store import SQLiteStore
 
     cfg = load_config()
@@ -103,12 +103,12 @@ def cmd_rebuild_stats(db: Optional[str]) -> None:
 
     if not db_path or not db_path.is_file():
         console.print(
-            "[red]✗ DB not found.[/red] "
-            "Pass a [bold].db[/bold] file or set [bold]config --db[/bold]."
+            "[red]✗ 未找到数据库。[/red] "
+            "传入 [bold].db[/bold] 文件或设置 [bold]config --db[/bold]。"
         )
         raise SystemExit(1)
 
     store = SQLiteStore(db_path)
-    with console.status(f"[cyan]Rebuilding user_stats in {db_path.name}…[/cyan]"):
+    with console.status(f"[cyan]正在重建 {db_path.name} 的 user_stats…[/cyan]"):
         n = store.rebuild_user_stats()
-    console.print(f"[green]✓ Rebuilt user_stats — {n} users.[/green]")
+    console.print(f"[green]✓ 已重建 user_stats — {n} 位用户。[/green]")

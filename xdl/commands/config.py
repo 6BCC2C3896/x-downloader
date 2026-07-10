@@ -1,4 +1,4 @@
-"""'config' command — save credentials and settings, browser-based login."""
+"""'config' 命令 — 保存凭证和设置，以及浏览器自动登录。"""
 from __future__ import annotations
 
 import json
@@ -133,7 +133,7 @@ def _capture_auth_via_cdp() -> dict[str, str]:
     browser = _find_browser()
     if not browser:
         raise RuntimeError(
-            "Chrome or Edge not found. Install Chrome or Edge and try again."
+            "未找到 Chrome 或 Edge。请安装 Chrome/Edge 后重试。"
         )
 
     cdp_port = _find_free_port()
@@ -234,31 +234,31 @@ def _capture_auth_via_cdp() -> dict[str, str]:
 
 @click.command("config")
 @click.option("--login", is_flag=True, default=False,
-              help="Auto-capture auth_token & ct0 by opening browser (Chrome/Edge required)")
-@click.option("--auth-token", required=False, default=None, help="auth_token cookie from your browser")
-@click.option("--ct0", required=False, default=None, help="ct0 cookie from your browser")
-@click.option("--output", default=None, help="Default download directory")
+              help="打开浏览器自动捕获 auth_token 和 ct0（需要 Chrome/Edge）")
+@click.option("--auth-token", required=False, default=None, help="浏览器中的 auth_token Cookie")
+@click.option("--ct0", required=False, default=None, help="浏览器中的 ct0 Cookie")
+@click.option("--output", default=None, help="默认下载目录")
 @click.option(
     "--concurrency", default=None, type=int,
-    help="Concurrent download threads (default: 5)"
+    help="并发下载线程数（默认：5）"
 )
-@click.option("--bearer-token", default=None, help="Override the X web app bearer token")
+@click.option("--bearer-token", default=None, help="覆盖 X Web 应用的 Bearer Token")
 @click.option(
     "--proxy", default=None,
-    help='Proxy URL, e.g. "http://127.0.0.1:7890" or "socks5://127.0.0.1:1080"'
+    help='代理 URL，例如 "http://127.0.0.1:7890" 或 "socks5://127.0.0.1:1080"'
 )
 @click.option(
     "--query-id", "query_ids_raw", multiple=True,
     metavar="NAME=ID",
     help=(
-        "Update a GraphQL query ID. Can be repeated.\n"
-        "Names: UserByScreenName, UserTweets, Likes\n"
-        'Example: --query-id "UserByScreenName=abc123"'
+        "更新 GraphQL Query ID。可重复指定。\n"
+        "名称：UserByScreenName、UserTweets、Likes\n"
+        '示例：--query-id "UserByScreenName=abc123"'
     ),
 )
 @click.option(
     "--vector-mode", "vector_mode", default=None, type=click.Choice(["on", "off"]),
-    help="Enable/disable CLIP vector search (requires sentence-transformers)"
+    help="启用/禁用 CLIP 向量搜索（需要 sentence-transformers）"
 )
 def cmd_config(
     login: bool,
@@ -271,7 +271,7 @@ def cmd_config(
     query_ids_raw: tuple,
     vector_mode: Optional[str],
 ) -> None:
-    """Save credentials and settings to ~/.x-downloader/config.json."""
+    """保存凭证和设置到 ~/.x-downloader/config.json。"""
     cfg = load_config()
 
     if login:

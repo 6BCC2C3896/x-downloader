@@ -305,6 +305,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             body = self.rfile.read(length) if length else b"{}"
             self.__class__.store.set("gallery_favorites_v1", body.decode("utf-8"))
             self._send(200, "application/json", b'{"ok":true}')
+        elif path == "/api/settings":
+            self._serve_api_settings_put()
         else:
             self._send(404, "text/plain", b"Not found")
 
@@ -359,6 +361,8 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
             self._serve_api_dedupe_exact(head_only)
         elif path == "/api/dedupe/near":
             self._serve_api_dedupe_near(head_only)
+        elif path == "/api/settings":
+            self._serve_api_settings(head_only)
         else:
             self._send(404, "text/plain", b"Not found")
 
@@ -411,14 +415,34 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         if sort not in ("name", "count", "recent"):
             sort = "name"
         query = _q("q", "").strip()
+        include_empty = _q("include_empty", "") == "1"
 
         # Paginated mode: limit > 0 → return {users, total, offset, limit}
         if limit > 0:
             limit = min(limit, 500)  # hard cap
-            users = store.list_users_paginated(
-                offset=offset, limit=limit, sort=sort, query=query
-            )
-            total = store.count_users(query=query)
+            if include_empty:
+                all_users = store.list_all_users()
+                if query:
+                    q = query.lower()
+                    all_users = [
+                        u for u in all_users
+                        if q in (u["display_name"] or "").lower()
+                        or q in (u["screen_name"] or "").lower()
+                        or q in u["user_id"].lower()
+                    ]
+                if sort == "count":
+                    all_users.sort(key=lambda u: (-u["media_count"], (u["display_name"] or "").lower(), (u["screen_name"] or "").lower()))
+                elif sort == "recent":
+                    all_users.sort(key=lambda u: (u.get("latest_at") or "", (u["display_name"] or "").lower()), reverse=True)
+                else:
+                    all_users.sort(key=lambda u: (u["display_name"] or u["screen_name"] or u["user_id"]).lower())
+                total = len(all_users)
+                users = all_users[offset:offset + limit]
+            else:
+                users = store.list_users_paginated(
+                    offset=offset, limit=limit, sort=sort, query=query
+                )
+                total = store.count_users(query=query)
             result_users = []
             for u in users:
                 preview = [
@@ -427,7 +451,7 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
                         "t": "video" if m["media_type"] in ("video", "animated_gif") else "image",
                         "ht": int(m["has_thumb"]),
                     }
-                    for m in u["preview"]
+                    for m in u.get("preview", [])
                 ]
                 result_users.append({
                     "uid": u["user_id"],
@@ -923,6 +947,32 @@ class _SQLiteHandler(_RangeMixin, BaseHTTPRequestHandler):
         self._send_json(body, head_only=head_only)
 
     # ------------------------------------------------------------------
+    # Gallery settings (layout, theme)
+    # ------------------------------------------------------------------
+
+    def _serve_api_settings(self, head_only: bool = False) -> None:
+        store = self.__class__.store
+        layout = store.get("gallery_layout") or "grid"
+        theme = store.get("theme") or "dark"
+        body = _json.dumps({"layout": layout, "theme": theme}).encode("utf-8")
+        self._send_json(body, head_only=head_only)
+
+    def _serve_api_settings_put(self) -> None:
+        store = self.__class__.store
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length) if length else b"{}"
+        try:
+            data = _json.loads(body)
+        except Exception:
+            self._send(400, "application/json", b'{"error":"bad json"}')
+            return
+        if "layout" in data:
+            store.set("gallery_layout", data["layout"])
+        if "theme" in data:
+            store.set("theme", data["theme"])
+        self._send(200, "application/json", b'{"ok":true}')
+
+    # ------------------------------------------------------------------
     # Dedupe endpoints (duplicate detection)
     # ------------------------------------------------------------------
 
@@ -1063,6 +1113,26 @@ def _build_task_argv(cmd: str, db_path: str, args: dict) -> list[str]:
         if not src:
             raise ValueError("源DB路径不能为空")
         return base + ["merge-db", "--from", src, "--to", db_path, "--yes"]
+    if cmd == "import-folder":
+        folder = args.get("folder", "").strip()
+        if not folder:
+            raise ValueError("文件夹路径不能为空")
+        argv = base + ["import-folder", folder, "--db", db_path]
+        user_mode = args.get("user_mode", "existing")
+        if user_mode == "new":
+            display_name = args.get("display_name", "").strip()
+            screen_name = args.get("screen_name", "").strip()
+            if not display_name and not screen_name:
+                raise ValueError("新建用户时需要填写显示名或 @handle")
+            argv += ["--new-user", "--display-name", display_name]
+            if screen_name:
+                argv += ["--screen-name", screen_name]
+        else:
+            user_id = args.get("user_id", "").strip()
+            if not user_id:
+                raise ValueError("请选择要导入的已有用户")
+            argv += ["--user-id", user_id]
+        return argv
     raise ValueError(f"未知命令: {cmd!r}")
 
 

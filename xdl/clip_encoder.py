@@ -35,6 +35,11 @@ def _get_model():
             return _model
         from sentence_transformers import SentenceTransformer
         _model = SentenceTransformer(MODEL_NAME)
+        # CLIP 默认最大序列长度为 77；显式设置可消除
+        # "Asking to truncate to max_length but no maximum length is provided" 警告。
+        _model.max_seq_length = 77
+        if hasattr(_model, "tokenizer") and _model.tokenizer is not None:
+            _model.tokenizer.model_max_length = 77
         return _model
 
 

@@ -27,11 +27,12 @@ from .commands.compute_embeddings import cmd_compute_embeddings
 from .commands.export import cmd_export
 from .commands.vacuum import cmd_vacuum
 from .commands.dedupe import cmd_dedupe
+from .commands.import_folder import cmd_import_folder
 
 
 @click.group()
 def cli() -> None:
-    """X (Twitter) Image / GIF Downloader — powered by cookie auth."""
+    """X (Twitter) 图片 / GIF / 视频下载器 — 使用浏览器 Cookie 鉴权。"""
 
 
 cli.add_command(cmd_config)
@@ -51,6 +52,7 @@ cli.add_command(cmd_compute_embeddings)
 cli.add_command(cmd_export)
 cli.add_command(cmd_vacuum)
 cli.add_command(cmd_dedupe)
+cli.add_command(cmd_import_folder)
 
 
 def main() -> None:

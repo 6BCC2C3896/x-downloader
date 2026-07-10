@@ -1,7 +1,11 @@
 <template>
   <PageLoading v-if="loading" />
   <TopBar />
-  <router-view />
+  <router-view v-slot="{ Component }">
+    <keep-alive :include="['UserCards']">
+      <component :is="Component" />
+    </keep-alive>
+  </router-view>
   <ScrollToTop />
   <Toast />
   <ContextMenu />

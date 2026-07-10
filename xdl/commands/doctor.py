@@ -1,4 +1,4 @@
-"""'doctor' command — diagnose credentials and API connectivity."""
+"""'doctor' 命令 — 诊断凭证和 API 连通性。"""
 from __future__ import annotations
 
 import asyncio
@@ -15,12 +15,12 @@ from ..config import get_config_path, load_config
 
 @click.command("doctor")
 def cmd_doctor() -> None:
-    """Diagnose credentials and API connectivity."""
+    """诊断凭证和 API 连通性。"""
     asyncio.run(_run_doctor())
 
 
 async def _run_doctor() -> None:
-    """Diagnose configuration and API connectivity."""
+    """诊断配置和 API 连通性。"""
     cfg = load_config()
     t = Table(title="X Downloader — Diagnostics", show_header=False, padding=(0, 2))
 

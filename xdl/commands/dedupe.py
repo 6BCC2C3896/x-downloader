@@ -1,6 +1,6 @@
-"""'dedupe' command — detect and optionally delete duplicate media in a SQLite DB.
+"""'dedupe' 命令 — 检测并可选删除 SQLite DB 中的重复媒体。
 
-Flow:  scan (compute hashes)  →  report  →  review groups  →  delete
+流程：扫描（计算哈希） → 报告 → 审查分组 → 删除
 """
 from __future__ import annotations
 
@@ -18,31 +18,31 @@ from .._helpers import _fmt_bytes, console
 @click.argument("db_path", type=click.Path(exists=True, dir_okay=False))
 @click.option(
     "--scan-only", is_flag=True, default=False,
-    help="Only compute hashes, don't search for duplicates.",
+    help="只计算哈希，不搜索重复项。",
 )
 @click.option(
     "--exact", is_flag=True, default=False,
-    help="Only show exact (SHA-256) duplicates.",
+    help="只显示精确（SHA-256）重复。",
 )
 @click.option(
     "--near", is_flag=True, default=False,
-    help="Only show near (dHash) duplicates.",
+    help="只显示感知（dHash）重复。",
 )
 @click.option(
     "--threshold", default=5, show_default=True, type=int,
-    help="Hamming distance threshold for near-duplicate detection.",
+    help="感知重复检测的汉明距离阈值。",
 )
 @click.option(
     "--delete", is_flag=True, default=False,
-    help="Interactive mode: review and delete duplicates group by group.",
+    help="交互模式：逐组审查并删除重复项。",
 )
 @click.option(
     "-y", "--yes", is_flag=True, default=False,
-    help="Non-interactive: auto-delete all duplicates (keep oldest).",
+    help="非交互模式：自动删除所有重复项（保留最旧）。",
 )
 @click.option(
     "--dry-run", is_flag=True, default=False,
-    help="Show what would be deleted without actually deleting.",
+    help="显示将要删除的内容，但不真正删除。",
 )
 def cmd_dedupe(
     db_path: str,
@@ -54,20 +54,20 @@ def cmd_dedupe(
     yes: bool,
     dry_run: bool,
 ) -> None:
-    """Detect and optionally delete duplicate media in a SQLite gallery DB.
+    """检测并可选删除 SQLite 相册数据库中的重复媒体。
 
-    Two types of duplicates are detected:
-    - **Exact**: byte-identical files (SHA-256 match) — 100% precise.
-    - **Near**: visually similar images (dHash Hamming distance ≤ threshold).
+    支持两种重复类型：
+    - **精确**：字节完全一致（SHA-256 匹配） — 100% 精确。
+    - **感知**：视觉相似（dHash 汉明距离 ≤ 阈值）。
 
-    Run ``xdl dedupe <db>`` to scan and view a summary report.
-    Add ``--delete`` for interactive group-by-group review.
+    运行 ``xdl dedupe <db>`` 扫描并查看汇总报告。
+    加 ``--delete`` 进入交互式逐组审查。
     """
     from ..store import SQLiteStore
 
     db = Path(db_path).expanduser().resolve()
     if db.suffix != ".db":
-        console.print(f"[red]✗ {db} is not a .db file.[/red]")
+        console.print(f"[red]✗ {db} 不是 .db 文件。[/red]")
         raise SystemExit(1)
 
     store = SQLiteStore(db)

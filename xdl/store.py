@@ -368,6 +368,15 @@ class SQLiteStore:
                 (user_id, screen_name, display_name),
             )
 
+    def get_user(self, user_id: str) -> dict | None:
+        """Return a user record by user_id, or None if not found."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT user_id, screen_name, display_name FROM users WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
     def save(self, item: MediaItem, data: bytes) -> None:
         """Store a downloaded media item as a BLOB (upserts author record in same transaction)."""
         with self._conn() as conn:
@@ -432,6 +441,20 @@ class SQLiteStore:
                 FROM user_stats s
                 JOIN users u ON u.user_id = s.user_id
                 WHERE s.media_count > 0
+                ORDER BY u.display_name, u.screen_name
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_all_users(self) -> list[dict]:
+        """Return every user in the users table, including those with no media."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.user_id, u.screen_name, u.display_name,
+                       COALESCE(s.media_count, 0) AS media_count, s.latest_at
+                FROM users u
+                LEFT JOIN user_stats s ON s.user_id = u.user_id
                 ORDER BY u.display_name, u.screen_name
                 """
             ).fetchall()

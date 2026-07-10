@@ -1,4 +1,4 @@
-"""'likes' command — download images/GIFs from liked tweets."""
+"""'likes' 命令 — 下载点赞推文中的图片/GIF/视频。"""
 from __future__ import annotations
 
 import asyncio
@@ -16,40 +16,40 @@ from ._feed import FeedSpec, run_feed
 
 
 @click.command("likes")
-@click.option("--output", default=None, help="Override output directory")
+@click.option("--output", default=None, help="覆盖默认输出目录")
 @click.option(
     "--limit", default=0, type=int,
-    help="Stop after scanning this many liked tweets (0 = all)"
+    help="扫描这么多条点赞推文后停止（0 = 全部）"
 )
 @click.option(
     "--full", is_flag=True, default=False,
-    help="Ignore incremental history and re-scan all liked tweets"
+    help="忽略增量历史，重新扫描全部点赞"
 )
 @click.option(
     "--me", default=None,
-    help="Your X username (skips auto-detection if get_me fails)"
+    help="你的 X 用户名（当 get_me 自动检测失败时跳过检测）"
 )
 @click.option(
     "--single", is_flag=True, default=True,
-    help="Store everything in a single SQLite .db file (default)"
+    help="把所有内容存到单个 SQLite .db 文件（默认）"
 )
 @click.option(
     "--db", required=True,
-    help="Path to .db file (required)"
+    help=".db 文件路径（必填）"
 )
 @click.option(
     "--scan-delay", default=None, type=float,
-    help="Seconds between API pages (default 1.0; 0 = no delay)"
+    help="API 分页请求间隔秒数（默认 1.0；0 = 不等待）"
 )
-@click.option("--debug", is_flag=True, default=False, help="Print each API page fetch/response")
+@click.option("--debug", is_flag=True, default=False, help="打印每次 API 请求/响应")
 @click.option("--image-only", "image_only", is_flag=True, default=False,
-              help="Download only images and GIFs (skip videos)")
+              help="仅下载图片和 GIF（跳过视频）")
 @click.option("--video-only", "video_only", is_flag=True, default=False,
-              help="Download only videos (skip images/GIFs)")
+              help="仅下载视频（跳过图片/GIF）")
 @click.option("--since", "since", default=None, metavar="DATE",
-              help="Only download tweets on or after DATE (YYYY-MM-DD)")
+              help="仅下载 DATE 及之后的推文（YYYY-MM-DD）")
 @click.option("--until", "until", default=None, metavar="DATE",
-              help="Only download tweets on or before DATE (YYYY-MM-DD)")
+              help="仅下载 DATE 及之前的推文（YYYY-MM-DD）")
 def cmd_likes(
     output: Optional[str], limit: int, full: bool, me: Optional[str],
     single: bool, db: Optional[str],
@@ -57,13 +57,13 @@ def cmd_likes(
     image_only: bool, video_only: bool,
     since: Optional[str], until: Optional[str],
 ) -> None:
-    """Download images/GIFs from your liked tweets.
+    """下载你点赞推文中的图片/GIF/视频。
 
-    Files are saved to a single .db file (--db required).
+    文件保存到单个 .db 文件（--db 必填）。
 
-    On subsequent runs only new likes are fetched (incremental mode).
-    Use --full to force a complete re-scan.
-    If auto-detection fails, provide your username with --me yourname.
+    后续运行默认只拉取新增点赞（增量模式）。
+    使用 --full 强制完整重新扫描。
+    如果自动检测失败，可用 --me yourname 指定用户名。
     """
     try:
         _check_media_filter(image_only, video_only)

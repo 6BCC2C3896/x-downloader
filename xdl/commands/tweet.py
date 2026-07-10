@@ -1,4 +1,4 @@
-"""'tweet' command — download media from one or more tweets by ID or URL."""
+"""'tweet' 命令 — 按推文 ID 或 URL 下载单条/多条推文的媒体。"""
 from __future__ import annotations
 
 import asyncio
@@ -18,15 +18,15 @@ from ..media_parser import MediaItem, _safe_name as _sfn, extract_media
 
 
 def _parse_tweet_id(value: str) -> str:
-    """Extract numeric tweet ID from a URL or return the raw value."""
+    """从 URL 中提取数字推文 ID，或直接返回原始 ID。"""
     m = re.search(r'/status/(\d+)', value)
     if m:
         return m.group(1)
     if re.fullmatch(r'\d+', value.strip()):
         return value.strip()
     raise click.BadParameter(
-        f"Cannot parse tweet ID from {value!r}. "
-        "Pass a numeric ID or a URL like https://x.com/user/status/1234567890"
+        f"无法从 {value!r} 解析推文 ID。"
+        "请输入纯数字 ID 或类似 https://x.com/user/status/1234567890 的 URL"
     )
 
 
@@ -35,18 +35,18 @@ def _parse_tweet_id(value: str) -> str:
 @click.option(
     "--file", "ids_file", default=None,
     type=click.Path(exists=True, dir_okay=False),
-    help="Text file with one tweet ID or URL per line",
+    help="每行一个推文 ID 或 URL 的文本文件",
 )
-@click.option("--output", default=None, help="Override output directory")
+@click.option("--output", default=None, help="覆盖默认输出目录")
 @click.option(
     "--single", is_flag=True, default=True,
-    help="Store in a single SQLite .db file (default)",
+    help="存储到单个 SQLite .db 文件（默认）",
 )
-@click.option("--db", required=True, help="Path to .db file (required)")
+@click.option("--db", required=True, help=".db 文件路径（必填）")
 @click.option("--image-only", "image_only", is_flag=True, default=False,
-              help="Download only images and GIFs (skip videos)")
+              help="仅下载图片和 GIF（跳过视频）")
 @click.option("--video-only", "video_only", is_flag=True, default=False,
-              help="Download only videos (skip images/GIFs)")
+              help="仅下载视频（跳过图片/GIF）")
 def cmd_tweet(
     tweet_ids_or_urls: tuple[str, ...],
     ids_file: Optional[str],
@@ -56,9 +56,9 @@ def cmd_tweet(
     image_only: bool,
     video_only: bool,
 ) -> None:
-    """Download media from one or more tweets by ID or URL.
+    """按 ID 或 URL 下载一条/多条推文的媒体。
 
-    TWEET_IDS_OR_URLS accepts numeric tweet IDs or full X/Twitter URLs:
+    TWEET_IDS_OR_URLS 接受数字推文 ID 或完整 X/Twitter URL：
 
     \b
       xdl tweet 1234567890
@@ -76,8 +76,8 @@ def cmd_tweet(
 
     if not raw:
         console.print(
-            "[bold red]Error:[/bold red] Provide at least one tweet ID/URL, "
-            "or use --file <path>."
+            "[bold red]错误：[/bold red] 请至少提供一个推文 ID/URL，"
+            "或使用 --file <路径>。"
         )
         raise SystemExit(1)
 

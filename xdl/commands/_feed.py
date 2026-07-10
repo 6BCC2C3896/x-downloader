@@ -34,9 +34,7 @@ from .._helpers import (
 )
 from ..auth import build_headers
 from ..client import XClient
-from ..db import DownloadDB
 from ..downloader import download_all, download_one, drain_download_tasks, make_cdn_headers
-from ..gallery import generate_gallery
 from ..media_parser import extract_media
 
 
@@ -82,35 +80,26 @@ async def run_feed(
 ) -> None:
     cfg = _validated_config()
     headers = build_headers(cfg["auth_token"], cfg["ct0"], cfg["bearer_token"])
-    eff_mode = "sqlite"  # 文件夹模式已移除
 
-    store = None
-    if eff_mode == "sqlite":
-        if not db_path:
-            console.print("[bold red]Error:[/bold red] --db is required in single mode.")
-            raise SystemExit(1)
-        from ..store import SQLiteStore
-        _db_file = Path(db_path).expanduser()
-        store = SQLiteStore(_db_file)
-        console.print(f"[dim]SQLite mode: {_db_file}[/dim]")
-        output_dir = None
-        db: KVStore = store
-    else:
-        output_dir = Path(output_override or cfg["output_dir"])
-        output_dir.mkdir(parents=True, exist_ok=True)
-        db = DownloadDB(output_dir / ".x-dl-history.db")
+    if not db_path:
+        console.print("[bold red]Error:[/bold red] --db is required.")
+        raise SystemExit(1)
+    from ..store import SQLiteStore
+    _db_file = Path(db_path).expanduser()
+    store = SQLiteStore(_db_file)
+    console.print(f"[dim]SQLite mode: {_db_file}[/dim]")
+    db: KVStore = store
 
     try:
         await _run_feed_inner(
-            cfg=cfg, headers=headers, store=store, db=db, output_dir=output_dir,
+            cfg=cfg, headers=headers, store=store, db=db,
             limit=limit, full=full, scan_delay=scan_delay, debug=debug,
             image_only=image_only, video_only=video_only,
             since_date=since_date, until_date=until_date,
             resolve=resolve,
         )
     finally:
-        if store is not None:
-            store.close_all()
+        store.close_all()
 
 
 async def _run_feed_inner(
@@ -119,7 +108,6 @@ async def _run_feed_inner(
     headers: dict[str, str],
     store,
     db: KVStore,
-    output_dir,
     limit: int,
     full: bool,
     scan_delay: Optional[float],
@@ -250,7 +238,7 @@ async def _run_feed_inner(
                             all_media.extend(new_items)
                             for item in new_items:
                                 t = asyncio.create_task(
-                                    download_one(item, cdn, output_dir, db, cdn_sem, spec.dl_mode, spec.folder_name, store)
+                                    download_one(item, cdn, None, db, cdn_sem, spec.dl_mode, spec.folder_name, store)
                                 )
                                 download_tasks.append(t)
                             scanned += 1
@@ -291,16 +279,12 @@ async def _run_feed_inner(
                 downloaded, skipped = await drain_download_tasks(download_tasks)
 
             db.delete(pending_key)
-            if store is None:
-                _print_done(downloaded, skipped, output_dir / spec.folder_name)
-                generate_gallery(output_dir)
-            else:
-                _print_done(downloaded, skipped, None)
+            _print_done(downloaded, skipped, None)
             return
 
     # Resumed path: use batch download (DB deduplication skips already-done files)
     downloaded, skipped = await download_all(
-        all_media, output_dir, headers, db,
+        all_media, None, headers, db,
         concurrency=cfg["concurrency"],
         mode=spec.dl_mode,
         folder_name=spec.folder_name,
@@ -308,8 +292,4 @@ async def _run_feed_inner(
         store=store,
     )
     db.delete(pending_key)
-    if store is None:
-        _print_done(downloaded, skipped, output_dir / spec.folder_name)
-        generate_gallery(output_dir)
-    else:
-        _print_done(downloaded, skipped, None)
+    _print_done(downloaded, skipped, None)

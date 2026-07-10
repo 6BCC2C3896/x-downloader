@@ -44,13 +44,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onActivated, onDeactivated, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGalleryStore } from '../stores/gallery'
+
+defineOptions({ name: 'UserCards' })
 
 const store = useGalleryStore()
 const router = useRouter()
 const scrollHost = ref(null)
+const savedScroll = ref(0)
 
 const THUMB_BASE = '/thumb'
 const PAGE_SIZE = 50
@@ -89,10 +92,17 @@ onMounted(() => {
   if (store.users.length === 0) {
     store.loadUsers(0, PAGE_SIZE, store.userSort, store.userQuery)
   }
-  window.addEventListener('scroll', onScroll, { passive: true })
 })
 
-onUnmounted(() => {
+onActivated(() => {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  nextTick(() => {
+    window.scrollTo(0, savedScroll.value)
+  })
+})
+
+onDeactivated(() => {
   window.removeEventListener('scroll', onScroll)
+  savedScroll.value = window.scrollY
 })
 </script>

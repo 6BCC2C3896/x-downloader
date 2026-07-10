@@ -41,7 +41,6 @@ DEFAULT_CONFIG: dict = {
     "concurrency": 5,
     "proxy": "",           # e.g. "http://127.0.0.1:7890" or "socks5://127.0.0.1:1080"
     "query_ids": DEFAULT_QUERY_IDS,
-    "storage_mode": "folder",  # "folder" | "sqlite"
     "db_path": "",             # path to .db file; empty = output_dir/x-gallery.db
     "scan_delay": 1.0,         # seconds to wait between API pages (anti-rate-limit)
     "vector_mode": False,      # enable CLIP vector search (requires sentence-transformers)

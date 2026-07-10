@@ -1,7 +1,7 @@
-"""'vacuum' command — reclaim free space and optimise a SQLite gallery database.
+"""'vacuum' 命令 — 回收空闲空间并优化 SQLite 相册数据库。
 
-Flow:  scan (estimate reclaimable space)  →  report  →  decide  →  execute
-Each phase shows live step-by-step status messages via Rich.
+流程：扫描（估算可回收空间） → 报告 → 决定 → 执行
+每个阶段通过 Rich 显示实时的分步状态消息。
 """
 from __future__ import annotations
 
@@ -29,35 +29,33 @@ _LOW_FRAG_THRESHOLD = 1.0  # %
 @click.argument("db_path", type=click.Path(exists=True, dir_okay=False))
 @click.option(
     "--analyze-only", is_flag=True, default=False,
-    help="Only run ANALYZE (update query planner stats), skip VACUUM.",
+    help="只运行 ANALYZE（更新查询计划器统计），跳过 VACUUM。",
 )
 @click.option(
     "-y", "--yes", is_flag=True, default=False,
-    help="Skip the confirmation prompt and vacuum immediately.",
+    help="跳过确认提示并立即执行 VACUUM。",
 )
 @click.option(
     "--force", is_flag=True, default=False,
-    help="Force VACUUM even when fragmentation is low (not recommended).",
+    help="即使碎片率很低也强制执行 VACUUM（不推荐）。",
 )
 def cmd_vacuum(db_path: str, analyze_only: bool, yes: bool, force: bool) -> None:
-    """Reclaim free space and optimise a SQLite .db file.
+    """回收 SQLite .db 文件的空闲空间并优化。
 
-    First scans the database to estimate how much space can be reclaimed,
-    shows a report, then asks for confirmation before running VACUUM.
+    先扫描数据库估算可回收空间，展示报告，然后在运行 VACUUM 前确认。
 
-    VACUUM rebuilds the entire database file (reads + writes the full size),
-    so it can take minutes on large databases even when little space is
-    reclaimable.  When fragmentation is low, a fast WAL checkpoint is
-    recommended instead.
+    VACUUM 会重建整个数据库文件（读写完整文件），
+    所以即使在可回收空间很少的大数据库上也可能耗时数分钟。
+    碎片率较低时，建议使用更快的 WAL checkpoint。
 
-    Use this after large deletions or merges.  The database must not be in
-    use (stop ``xdl serve`` first).
+    适合在大量删除或合并后使用。数据库必须未被占用
+    （先停止 ``xdl serve``）。
     """
     from ..store import SQLiteStore
 
     db = Path(db_path).expanduser().resolve()
     if db.suffix != ".db":
-        console.print(f"[red]✗ {db} is not a .db file.[/red]")
+        console.print(f"[red]✗ {db} 不是 .db 文件。[/red]")
         raise SystemExit(1)
 
     store = SQLiteStore(db)

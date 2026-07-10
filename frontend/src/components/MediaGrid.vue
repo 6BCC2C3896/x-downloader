@@ -1,5 +1,5 @@
 <template>
-  <div class="media-grid" :class="{ 'sel-mode': store.selMode }">
+  <div class="media-grid" :class="{ 'sel-mode': store.selMode, 'masonry': store.layout === 'masonry' }">
     <div v-for="item in items" :key="item.f" class="media-item"
       :id="'mi-' + item.f"
       :class="{
@@ -29,6 +29,7 @@ import { useGalleryStore } from '../stores/gallery'
 const props = defineProps({
   items: { type: Array, default: () => [] },
   highlight: String,
+  total: { type: Number, default: 0 },
 })
 
 const store = useGalleryStore()
@@ -81,13 +82,13 @@ function onFavClick(item) {
 
 function openLightbox(item) {
   const idx = props.items.findIndex(i => i.f === item.f)
-  store.lightbox = { open: true, files: props.items, index: idx >= 0 ? idx : 0 }
+  store.lightbox = { open: true, files: props.items, index: idx >= 0 ? idx : 0, total: props.total || props.items.length }
 }
 
 function showCtx(e, item) {
   const isFav = store.isFav(item.uid, item.f)
   const items = [
-    { label: '查看推文', action: 'tweet' },
+    ...(store.isImportedItem(item) ? [] : [{ label: '查看推文', action: 'tweet' }]),
     { label: isFav ? '取消收藏' : '收藏', action: 'fav' },
     { label: '复制链接', action: 'copy' },
     { label: '删除', action: 'delete', danger: true },

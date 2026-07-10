@@ -1,4 +1,4 @@
-"""'convert' command — convert between folder mode and SQLite mode."""
+"""'convert' 命令 — 在文件夹模式和 SQLite 模式之间转换。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -13,12 +13,12 @@ from ..gallery import generate_gallery
 @click.argument("src")
 @click.argument("dst")
 def cmd_convert(src: str, dst: str) -> None:
-    """Convert between folder mode and SQLite mode.
+    """在文件夹模式和 SQLite 模式之间转换。
 
     \b
-    SRC → DST auto-detection:
-      folder directory  →  .db file   : import all images into SQLite
-      .db file          →  directory  : extract all images to folder tree
+    SRC → DST 自动检测：
+      文件夹  →  .db 文件   : 把所有图片导入 SQLite
+      .db 文件  →  文件夹   : 把数据库中所有图片导出到文件夹树
     """
     src_p = Path(src).expanduser().resolve()
     dst_p = Path(dst).expanduser().resolve()
@@ -29,74 +29,25 @@ def cmd_convert(src: str, dst: str) -> None:
         _convert_sqlite_to_folder(src_p, dst_p)
     else:
         console.print(
-            "[red]Cannot determine conversion direction.[/red]\n"
-            "  folder → sqlite: [dim]convert <output_dir> <file.db>[/dim]\n"
-            "  sqlite → folder: [dim]convert <file.db> <output_dir>[/dim]"
+            "[red]无法确定转换方向。[/red]\n"
+            "  文件夹 → SQLite: [dim]convert <output_dir> <file.db>[/dim]\n"
+            "  SQLite → 文件夹: [dim]convert <file.db> <output_dir>[/dim]"
         )
         raise SystemExit(1)
 
 
 def _convert_folder_to_sqlite(src_dir: Path, dst_db: Path) -> None:
-    """Import a folder-based gallery into a SQLite store."""
-    from ..gallery import _scan_output_dir
-    from ..store import SQLiteStore
-    from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TextColumn
-
-    users = _scan_output_dir(src_dir)
-    if not users:
-        console.print("[yellow]No user folders found in source directory.[/yellow]")
-        return
-
-    total = sum(len(u["files"]) for u in users)
+    """Legacy folder import has been moved to ``import-folder`` command."""
     console.print(
-        f"[cyan]Importing {total} files from {len(users)} users "
-        f"into [bold]{dst_db}[/bold]…[/cyan]"
+        "[yellow]文件夹 → SQLite 导入已迁移到:[/yellow]\n"
+        f"  [bold]xdl import-folder {src_dir} --db {dst_db} --user-id <用户>[/bold]\n"
+        "  或 [bold]--new-user --display-name <显示名>[/bold]"
     )
-
-    store = SQLiteStore(dst_db)
-    imported = 0
-    skipped = 0
-
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        TaskProgressColumn(),
-        console=console,
-    ) as progress:
-        task_id = progress.add_task("Importing…", total=total)
-        for u in users:
-            folder_path = src_dir / u["folder_name"]
-            for filename, media_type in u["files"]:
-                file_path = folder_path / filename
-                if not file_path.exists():
-                    progress.advance(task_id)
-                    continue
-                synthetic_tweet_id = f"{u['user_id']}_{filename}"
-                if store.is_done(synthetic_tweet_id, filename):
-                    skipped += 1
-                else:
-                    store.upsert_user(u["user_id"], u["screen_name"], u["display_name"])
-                    store.save_raw(
-                        user_id=u["user_id"],
-                        tweet_id=synthetic_tweet_id,
-                        filename=filename,
-                        media_type=media_type,
-                        url="",
-                        data=file_path.read_bytes(),
-                    )
-                    imported += 1
-                progress.advance(task_id)
-
-    console.print(
-        f"[green]Imported:[/green] [bold]{imported}[/bold]   "
-        f"[dim]Skipped (already in DB):[/dim] {skipped}\n"
-        f"Database: [dim]{dst_db}[/dim]"
-    )
+    raise SystemExit(1)
 
 
 def _convert_sqlite_to_folder(src_db: Path, dst_dir: Path) -> None:
-    """Extract a SQLite store into a folder-based gallery."""
+    """把 SQLite 存储导出为文件夹相册。"""
     from ..store import SQLiteStore
     from ..media_parser import _safe_name as _sfn
     from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TextColumn

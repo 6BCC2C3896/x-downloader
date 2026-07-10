@@ -43,6 +43,51 @@ export const useGalleryStore = defineStore('gallery', () => {
   const selected = ref({})
   const selectedCount = ref(0)
 
+  // ── 布局 & 主题 ──
+  const layout = ref('grid')
+  const theme = ref('dark')
+
+  function applyTheme() {
+    document.body.dataset.theme = theme.value
+  }
+
+  async function loadSettings() {
+    try {
+      const res = await fetch('/api/settings')
+      const data = await res.json()
+      if (data.layout) layout.value = data.layout
+      if (data.theme) theme.value = data.theme
+    } catch {}
+    applyTheme()
+  }
+
+  async function setLayout(v) {
+    layout.value = v
+    try {
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ layout: v })
+      })
+    } catch {}
+  }
+
+  async function setTheme(v) {
+    theme.value = v
+    applyTheme()
+    try {
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: v })
+      })
+    } catch {}
+  }
+
+  function toggleTheme() {
+    setTheme(theme.value === 'dark' ? 'light' : 'dark')
+  }
+
   // ── 搜索 ──
   const searchOpen = ref(false)
   const searchTab = ref('text')
@@ -75,6 +120,7 @@ export const useGalleryStore = defineStore('gallery', () => {
 
   // ── 初始化 ──
   async function init() {
+    await loadSettings()
     await loadFavorites()
     await loadUsers(0, usersLimit.value, userSort.value, userQuery.value)
   }
@@ -165,6 +211,35 @@ export const useGalleryStore = defineStore('gallery', () => {
       console.error('loadMedia failed:', e)
     } finally {
       loadingMedia.value = false
+    }
+  }
+
+  async function loadMoreLightboxMedia() {
+    const lb = lightbox.value
+    if (!lb.open || lb.loadingMore) return
+    const total = lb.total || lb.files.length
+    if (lb.files.length >= total) return
+    const uid = lb.files[0]?.uid || currentUser.value?.uid
+    if (!uid) return
+    lightbox.value = { ...lb, loadingMore: true }
+    try {
+      const params = new URLSearchParams({
+        offset: String(lb.files.length),
+        limit: '1000',
+        type: mediaFilter.value || '',
+        order: mediaSort.value || 'default',
+      })
+      const res = await fetch(`/api/media/${encodeURIComponent(uid)}?${params}`)
+      const data = await res.json()
+      const newItems = (data.items || []).map(item => ({ ...item, uid }))
+      lightbox.value = {
+        ...lightbox.value,
+        files: [...lightbox.value.files, ...newItems],
+        loadingMore: false,
+      }
+    } catch (e) {
+      console.error('loadMoreLightboxMedia failed:', e)
+      lightbox.value = { ...lightbox.value, loadingMore: false }
     }
   }
 
@@ -418,7 +493,85 @@ export const useGalleryStore = defineStore('gallery', () => {
   }
 
   function deleteSelected() {
-    // TODO: implement batch delete
+    const keys = Object.keys(selected.value)
+    if (keys.length === 0) return
+
+    const items = []
+    const thumbs = []
+    for (const key of keys) {
+      const [uid, filename] = key.split('\u0000')
+      if (!uid || !filename) continue
+      items.push({ uid, filename })
+      if (thumbs.length < 3) {
+        thumbs.push({
+          src: `/thumb/${encodeURIComponent(uid)}/${encodeURIComponent(filename)}`,
+          f: filename,
+        })
+      }
+    }
+    if (items.length === 0) return
+
+    showToast('card', {
+      body: `删除选中的 ${items.length} 项？`,
+      thumbs,
+      onConfirm: () => {
+        const removedMedia = []
+        for (let i = currentMedia.value.length - 1; i >= 0; i--) {
+          const item = currentMedia.value[i]
+          const key = (item.uid || '') + '\u0000' + item.f
+          if (selected.value[key]) {
+            removedMedia.push({ index: i, item })
+            currentMedia.value.splice(i, 1)
+          }
+        }
+
+        const removedFavs = []
+        for (const key of Object.keys(selected.value)) {
+          if (favorites.value[key]) {
+            removedFavs.push({ key, item: favorites.value[key] })
+            delete favorites.value[key]
+          }
+        }
+
+        const deletedCount = removedMedia.length + removedFavs.length
+        clearSelected()
+        if (deletedCount > 0) {
+          mediaTotal.value = Math.max(0, mediaTotal.value - removedMedia.length)
+          saveFavorites()
+        }
+
+        const first = removedMedia[0]?.item || removedFavs[0]?.item
+        showToast('pill', {
+          thumb: first
+            ? `/thumb/${encodeURIComponent(first.uid || '')}/${encodeURIComponent(first.f)}`
+            : '',
+          label: `已删除 ${deletedCount} 项`,
+          msg: '',
+          undo: true,
+          onUndo: () => {
+            for (const { index, item } of removedMedia.slice().reverse()) {
+              currentMedia.value.splice(index, 0, item)
+            }
+            for (const { key, item } of removedFavs) {
+              favorites.value[key] = item
+            }
+            if (deletedCount > 0) {
+              mediaTotal.value += removedMedia.length
+              saveFavorites()
+            }
+          },
+          onCommit: () => {
+            fetch('/api/dedupe', {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ items }),
+            }).catch(() => {
+              alert('批量删除失败，请刷新页面')
+            })
+          },
+        }, 5000)
+      },
+    })
   }
 
   // ── 去重 ──
@@ -465,6 +618,11 @@ export const useGalleryStore = defineStore('gallery', () => {
     }
   }
 
+  function isImportedItem(item) {
+    if (!item || !item.tid || !item.uid) return false
+    return item.tid.startsWith(item.uid + '_import_')
+  }
+
   return {
     users, totalUsers, usersOffset, usersLimit, userSort, userQuery, loadingUsers,
     currentUser, currentMedia, mediaTotal, mediaOffset, mediaFilter, mediaSort, loadingMedia,
@@ -474,8 +632,9 @@ export const useGalleryStore = defineStore('gallery', () => {
     searchOpen, searchTab, searchResults, searchLoading, searchQuery, modelReady, modelLoading, modelStatus,
     dlOpen, dlCmd, dlRunning, dlExitCode, dlLog,
     dedupeStats, dedupeGroups, dedupeMode, dedupeLoading, dedupeSelected,
+    layout, theme,
     toast,
-    setUserSort, setUserQuery, loadUsers, loadMoreUsers, loadMedia, loadFavorites, saveFavorites,
+    setUserSort, setUserQuery, loadUsers, loadMoreUsers, loadMedia, loadMoreLightboxMedia, loadFavorites, saveFavorites,
     init,
     favId, isFav, toggleFav,
     setMediaFilter, setMediaSort, setFavLayout,
@@ -485,5 +644,7 @@ export const useGalleryStore = defineStore('gallery', () => {
     showToast, hideToast, confirmToast, undoToast, showFavToast,
     deleteSelected,
     loadDedupeStats, loadDedupeGroups, deleteDedupeItems,
+    setLayout, setTheme, toggleTheme,
+    isImportedItem,
   }
 })

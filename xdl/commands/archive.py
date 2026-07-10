@@ -1,4 +1,4 @@
-"""'import-archive' command — import liked media from an X data archive."""
+"""'import-archive' 命令 — 从 X 数据存档导入点赞媒体。"""
 from __future__ import annotations
 
 import asyncio
@@ -14,10 +14,10 @@ from ..client import XClient
 
 @click.command("import-archive")
 @click.argument("archive_dir", type=click.Path(exists=True, file_okay=False, resolve_path=True))
-@click.option("--db", "db_path", default=None, help="Target SQLite DB (defaults to config db_path).")
-@click.option("--limit", default=0, show_default=True, help="Max tweets to process (0 = all).")
-@click.option("--delay", default=0.5, show_default=True, type=float, help="Seconds between API calls.")
-@click.option("--concurrency", default=3, show_default=True, type=int, help="Parallel download workers.")
+@click.option("--db", "db_path", default=None, help="目标 SQLite DB（默认使用 config 中的 db_path）。")
+@click.option("--limit", default=0, show_default=True, help="最多处理多少条推文（0 = 全部）。")
+@click.option("--delay", default=0.5, show_default=True, type=float, help="API 调用间隔秒数。")
+@click.option("--concurrency", default=3, show_default=True, type=int, help="并行下载工作线程数。")
 def cmd_import_archive(
     archive_dir: str,
     db_path: Optional[str],
@@ -25,12 +25,12 @@ def cmd_import_archive(
     delay: float,
     concurrency: int,
 ) -> None:
-    """Import liked media from an X data archive.
+    """从 X 数据存档导入点赞媒体。
 
-    ARCHIVE_DIR is the extracted X archive folder (or its data/ subfolder).
-    The archive must contain a like.js file.
+    ARCHIVE_DIR 是解压后的 X 存档文件夹（或其 data/ 子文件夹）。
+    存档必须包含 like.js 文件。
 
-    Download the archive from x.com → Settings → Your account → Download an archive.
+    从 x.com → 设置 → 你的账号 → 下载存档 中下载数据存档。
     """
     asyncio.run(_run_import_archive(archive_dir, db_path, limit, delay, concurrency))
 

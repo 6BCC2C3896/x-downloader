@@ -1,4 +1,4 @@
-"""'thumbs' command — pre-generate video/GIF/image thumbnails in a SQLite gallery DB."""
+"""'thumbs' 命令 — 在 SQLite 相册数据库中预生成视频/GIF/图片缩略图。"""
 from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -15,15 +15,15 @@ _BATCH_SIZE = 50  # flush to DB every N thumbnails
 
 @click.command("thumbs")
 @click.argument("db", required=False, default=None)
-@click.option("--force", is_flag=True, default=False, help="Regenerate thumbnails that already exist.")
-@click.option("--workers", default=4, show_default=True, help="Parallel worker threads.")
-@click.option("--no-images", is_flag=True, default=False, help="Skip photo thumbnails (only do video/GIF).")
+@click.option("--force", is_flag=True, default=False, help="重新生成已存在的缩略图。")
+@click.option("--workers", default=4, show_default=True, help="并行工作线程数。")
+@click.option("--no-images", is_flag=True, default=False, help="跳过图片缩略图（仅生成视频/GIF）。")
 def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) -> None:
-    """Pre-generate video/GIF/image thumbnails in a SQLite gallery DB.
+    """在 SQLite 相册数据库中预生成视频/GIF/图片缩略图。
 
-    DB defaults to the db_path in config (or output_dir/x-gallery.db).
-    Thumbnails are stored back into the same .db file and served by
-    ``xdl serve`` at ``/thumb/{user_id}/{filename}``.
+    DB 默认使用 config 中的 db_path（或 output_dir/x-gallery.db）。
+    缩略图存回同一个 .db 文件，并通过
+    ``xdl serve`` 的 ``/thumb/{user_id}/{filename}`` 提供访问。
     """
     from ..store import SQLiteStore
     from ..thumb import extract_frame, resize_image
@@ -42,8 +42,8 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
 
     if not db_path or not db_path.is_file():
         console.print(
-            "[red]✗ DB not found.[/red] "
-            "Pass a [bold].db[/bold] file or set [bold]config --db[/bold]."
+            "[red]✗ 未找到数据库。[/red] "
+            "传入 [bold].db[/bold] 文件或设置 [bold]config --db[/bold]。"
         )
         raise SystemExit(1)
 
