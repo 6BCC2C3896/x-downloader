@@ -1392,20 +1392,25 @@ class _QuietServer(ThreadingHTTPServer):
 def serve(path: str, port: int = 0) -> None:
     """Start the gallery HTTP server.
 
-    *path*  — a ``.db`` file.
-    *port*  — 0 = let OS pick a free port (default).
+    *path*  - a ``.db`` or ``.xgal`` file.
+    *port*  - 0 = let OS pick a free port (default).
     """
     target = Path(path).expanduser().resolve()
 
-    if target.suffix != ".db":
-        console.print(f"[red]路径必须是 .db 文件：{target}[/red]")
+    if target.suffix == ".xgal":
+        from .format.xgal_reader import XgalStore
+        store = XgalStore(target)
+        handler_cls = _make_sqlite_handler(store)
+        label = f"XGAL: {target.name}"
+    elif target.suffix == ".db":
+        from .store import SQLiteStore
+        store = SQLiteStore(target)
+        handler_cls = _make_sqlite_handler(store)
+        label = f"SQLite: {target.name}"
+    else:
+        console.print(f"[red]路径必须是 .db 或 .xgal 文件：{target}[/red]")
         console.print("[dim]文件夹模式已不再支持。使用 xdl export 将 DB 转换为文件夹。[/dim]")
         return
-
-    from .store import SQLiteStore
-    store = SQLiteStore(target)
-    handler_cls = _make_sqlite_handler(store)
-    label = f"SQLite: {target.name}"
 
     server = _QuietServer(("127.0.0.1", port), handler_cls)
     actual_port = server.server_address[1]

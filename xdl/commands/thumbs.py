@@ -1,4 +1,4 @@
-"""'thumbs' 命令 — 在 SQLite 相册数据库中预生成视频/GIF/图片缩略图。"""
+"""'thumbs' 命令 - 在 SQLite 相册数据库中预生成视频/GIF/图片缩略图。"""
 from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -35,7 +35,7 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
     )
 
     from ..store import SQLiteStore
-    from ..thumb import extract_frame, resize_image
+    from ..thumb import extract_frame, ffmpeg_available, pillow_available, resize_image
 
     cfg = load_config()
     if db:
@@ -84,21 +84,39 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
     workers = max(1, workers)
     console.print(f"[cyan]需要生成缩略图：{' + '.join(parts)}，使用 {workers} 个线程…[/cyan]")
 
+    # Pre-flight dependency checks
+    has_ffmpeg = ffmpeg_available()
+    has_pillow = pillow_available()
+    if n_video and not has_ffmpeg:
+        console.print("[yellow]⚠ 未找到 ffmpeg，视频/GIF 缩略图将跳过。[/yellow]")
+        console.print("[dim]  安装 ffmpeg: https://ffmpeg.org/download.html[/dim]")
+    if n_image and not has_pillow:
+        console.print("[yellow]⚠ 未安装 Pillow，图片缩略图将跳过。[/yellow]")
+        console.print("[dim]  安装 Pillow: pip install Pillow[/dim]")
+
     done = failed = 0
+    errors: list[str] = []
     batch: list[tuple[str, str, bytes]] = []
 
-    def _process(job: tuple[str, str, str]) -> tuple[str, str, bytes] | None:
+    def _process(job: tuple[str, str, str]) -> tuple[str, str, bytes | None, str | None]:
+        """Return (user_id, filename, jpeg_or_None, error_msg_or_None)."""
         user_id, filename, media_type = job
         data = store.get_media_blob(user_id, filename)
         if not data:
-            return None
+            return (user_id, filename, None, "media BLOB 为空")
         if media_type in ("video", "animated_gif"):
+            if not has_ffmpeg:
+                return (user_id, filename, None, "ffmpeg 未安装")
             jpeg = extract_frame(data)
+            if not jpeg:
+                return (user_id, filename, None, "ffmpeg 提取帧失败")
         else:
+            if not has_pillow:
+                return (user_id, filename, None, "Pillow 未安装")
             jpeg = resize_image(data)
-        if not jpeg:
-            return None
-        return (user_id, filename, jpeg)
+            if not jpeg:
+                return (user_id, filename, None, "图片解码/缩放失败")
+        return (user_id, filename, jpeg, None)
 
     with Progress(
         SpinnerColumn(),
@@ -110,11 +128,6 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
     ) as progress:
         task = progress.add_task("生成缩略图", total=len(jobs))
 
-        # Bounded in-flight window: keep at most `max_in_flight` futures alive at
-        # once. Each running job loads a full media BLOB into memory (a video can
-        # be 100+ MB), so capping concurrency caps peak memory at roughly
-        # `max_in_flight × blob_size` instead of building one future per job for
-        # the entire (possibly huge) library up front.
         max_in_flight = workers * 2
         job_iter = iter(jobs)
         fut_job: dict = {}
@@ -141,23 +154,24 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
                         _, filename, _ = fut_job.pop(future)
                         progress.update(task, description=f"[dim]{filename[:40]}[/dim]")
                         try:
-                            result = future.result()
-                        except Exception:
-                            result = None
+                            user_id, fname, jpeg, err = future.result()
+                        except Exception as exc:
+                            jpeg = None
+                            err = f"异常: {exc!r}"
 
-                        if result:
-                            batch.append(result)
+                        if jpeg:
+                            batch.append((user_id, fname, jpeg))
                             done += 1
                             if len(batch) >= _BATCH_SIZE:
                                 store.save_thumbs_batch(batch)
                                 batch.clear()
                         else:
                             failed += 1
+                            if len(errors) < 10:
+                                errors.append(f"  {filename}: {err}")
                         progress.advance(task)
                         _submit_next()
         finally:
-            # Worker threads each opened a per-thread SQLite connection that
-            # would otherwise leak past the pool's lifetime; close them now.
             store.close_all()
 
     if batch:
@@ -167,3 +181,9 @@ def cmd_thumbs(db: Optional[str], force: bool, workers: int, no_images: bool) ->
         f"[green]✓ 完成: {done} 成功[/green]"
         + (f", [yellow]{failed} 失败[/yellow]" if failed else "")
     )
+    if errors:
+        console.print("[dim]失败详情:[/dim]")
+        for e in errors:
+            console.print(f"[red]{e}[/red]")
+        if failed > len(errors):
+            console.print(f"[dim]  ...及另外 {failed - len(errors)} 个[/dim]")

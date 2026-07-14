@@ -10,7 +10,7 @@ import click
 def cmd_serve(path: str, port: int) -> None:
     """启动本地 HTTP 服务器浏览相册。
 
-    PATH 必须是 .db 文件 — 图片从数据库中读取并返回。
+    PATH 可以是 .db 文件（从数据库读取）或 .xgal 文件（从二进制格式读取）。
     """
     from ..serve import serve
     serve(path, port=port)

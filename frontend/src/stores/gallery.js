@@ -301,12 +301,14 @@ export const useGalleryStore = defineStore('gallery', () => {
 
   function toggleSelMode() {
     selMode.value = !selMode.value
-    if (!selMode.value) clearSelected()
+    if (selMode.value) userSelMode.value = false
+    clearSelected()
   }
 
   function toggleUserSelMode() {
     userSelMode.value = !userSelMode.value
-    if (!userSelMode.value) clearSelected()
+    if (userSelMode.value) selMode.value = false
+    clearSelected()
   }
 
   function toggleSelected(key) {
@@ -550,6 +552,7 @@ export const useGalleryStore = defineStore('gallery', () => {
       body: `删除选中的 ${items.length} 项？`,
       thumbs,
       onConfirm: () => {
+        hideToast()
         const removedMedia = []
         for (let i = currentMedia.value.length - 1; i >= 0; i--) {
           const item = currentMedia.value[i]
@@ -577,34 +580,84 @@ export const useGalleryStore = defineStore('gallery', () => {
 
         const first = removedMedia[0]?.item || removedFavs[0]?.item
         showToast('pill', {
-          thumb: first
-            ? `/thumb/${encodeURIComponent(first.uid || '')}/${encodeURIComponent(first.f)}`
-            : '',
-          label: `已删除 ${deletedCount} 项`,
+          label: '正在删除...',
           msg: '',
-          undo: true,
-          onUndo: () => {
-            for (const { index, item } of removedMedia.slice().reverse()) {
-              currentMedia.value.splice(index, 0, item)
-            }
-            for (const { key, item } of removedFavs) {
-              favorites.value[key] = item
-            }
-            if (deletedCount > 0) {
-              mediaTotal.value += removedMedia.length
-              saveFavorites()
-            }
-          },
-          onCommit: () => {
-            fetch('/api/dedupe', {
-              method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ items }),
-            }).catch(() => {
-              alert('批量删除失败，请刷新页面')
-            })
-          },
-        }, 5000)
+        })
+
+        fetch('/api/dedupe', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+        }).then(res => {
+          if (!res.ok) throw new Error()
+          showToast('pill', {
+            thumb: first
+              ? `/thumb/${encodeURIComponent(first.uid || '')}/${encodeURIComponent(first.f)}`
+              : '',
+            label: `已删除 ${deletedCount} 项`,
+            msg: '',
+          }, 3000)
+        }).catch(() => {
+          for (const { index, item } of removedMedia.slice().reverse()) {
+            currentMedia.value.splice(index, 0, item)
+          }
+          for (const { key, item } of removedFavs) {
+            favorites.value[key] = item
+          }
+          if (deletedCount > 0) {
+            mediaTotal.value += removedMedia.length
+            saveFavorites()
+          }
+          alert('批量删除失败，请刷新页面')
+        })
+      },
+    })
+  }
+
+  function deleteSelectedUsers() {
+    const keys = Object.keys(selected.value)
+    if (keys.length === 0) return
+
+    const uids = keys.filter(uid => users.value.some(u => u.uid === uid))
+    if (uids.length === 0) return
+
+    showToast('card', {
+      body: `删除选中的 ${uids.length} 个用户？`,
+      onConfirm: () => {
+        hideToast()
+        const removedUsers = []
+        for (let i = users.value.length - 1; i >= 0; i--) {
+          const u = users.value[i]
+          if (selected.value[u.uid]) {
+            removedUsers.push({ index: i, user: u })
+            users.value.splice(i, 1)
+          }
+        }
+        totalUsers.value = Math.max(0, totalUsers.value - removedUsers.length)
+        clearSelected()
+
+        showToast('pill', {
+          label: '正在删除...',
+          msg: '',
+        })
+
+        Promise.all(
+          removedUsers.map(({ user }) =>
+            fetch(`/api/user/${encodeURIComponent(user.uid)}`, { method: 'DELETE' })
+          )
+        ).then(results => {
+          if (results.some(r => !r.ok)) throw new Error()
+          showToast('pill', {
+            label: `已删除 ${removedUsers.length} 个用户`,
+            msg: '',
+          }, 3000)
+        }).catch(() => {
+          for (const { index, user } of removedUsers.slice().reverse()) {
+            users.value.splice(index, 0, user)
+          }
+          totalUsers.value += removedUsers.length
+          alert('删除用户失败，请刷新页面')
+        })
       },
     })
   }
@@ -679,7 +732,7 @@ export const useGalleryStore = defineStore('gallery', () => {
     computeEmbeddings,
     dlStart, dlConnectStream,
     showToast, hideToast, confirmToast, undoToast, showFavToast,
-    deleteSelected,
+    deleteSelected, deleteSelectedUsers,
     loadDedupeStats, loadDedupeGroups, deleteDedupeItems,
     setLayout, setTheme, toggleTheme,
     isImportedItem,

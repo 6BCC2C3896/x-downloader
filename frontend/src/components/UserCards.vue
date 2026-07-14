@@ -15,7 +15,8 @@
     <div class="cards-grid" v-else>
       <div v-for="u in store.users" :key="u.uid" class="card"
         :class="{ 'card-selected': store.isSelected(u.uid) }"
-        @click="goUser(u)">
+        @click="goUser(u)"
+        @contextmenu.prevent="showCtx($event, u)">
         <div class="card-sel-check">
           <span v-if="store.isSelected(u.uid)">✓</span>
         </div>
@@ -71,6 +72,65 @@ function goUser(u) {
     return
   }
   router.push(`/user/${encodeURIComponent(u.uid)}`)
+}
+
+function showCtx(e, u) {
+  const items = [
+    { label: '查看用户', action: 'user' },
+    { label: '删除用户', action: 'delete', danger: true },
+  ]
+  const ctxMenu = document.getElementById('ctx-menu')
+  if (!ctxMenu) return
+  ctxMenu.innerHTML = ''
+  items.forEach(menuItem => {
+    const li = document.createElement('li')
+    li.textContent = menuItem.label
+    if (menuItem.danger) li.classList.add('danger')
+    li.addEventListener('click', () => {
+      ctxMenu.style.display = 'none'
+      if (menuItem.action === 'user') {
+        router.push(`/user/${encodeURIComponent(u.uid)}`)
+      } else if (menuItem.action === 'delete') {
+        const uid = u.uid
+        const displayName = u.display + (u.screen ? ' (@' + u.screen + ')' : '')
+        store.showToast('card', {
+          body: `删除用户 ${displayName}？`,
+          onConfirm: () => {
+            store.hideToast()
+            const idx = store.users.findIndex(x => x.uid === uid)
+            const removed = idx >= 0 ? store.users.splice(idx, 1)[0] : null
+            if (removed) store.totalUsers = Math.max(0, store.totalUsers - 1)
+            fetch(`/api/user/${encodeURIComponent(uid)}`, {
+              method: 'DELETE',
+            }).then(res => {
+              if (!res.ok) throw new Error()
+              store.showToast('pill', {
+                label: '已删除用户',
+                msg: u.display,
+              }, 3000)
+            }).catch(() => {
+              if (removed && idx >= 0) {
+                store.users.splice(idx, 0, removed)
+                store.totalUsers += 1
+              }
+              alert('删除失败，请刷新页面')
+            })
+          },
+        })
+      }
+    })
+    ctxMenu.appendChild(li)
+  })
+  ctxMenu.style.display = 'block'
+  ctxMenu.style.left = e.clientX + 'px'
+  ctxMenu.style.top = e.clientY + 'px'
+  const closeCtx = (ev) => {
+    if (!ctxMenu.contains(ev.target)) {
+      ctxMenu.style.display = 'none'
+      document.removeEventListener('click', closeCtx)
+    }
+  }
+  setTimeout(() => document.addEventListener('click', closeCtx), 0)
 }
 
 function onScroll() {

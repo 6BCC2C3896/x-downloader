@@ -121,35 +121,35 @@ function showCtx(e, item) {
           router.push(`/user/${encodeURIComponent(item.uid)}/${encodeURIComponent(item.f)}`)
         } else if (menuItem.action === 'copy') {
          navigator.clipboard.writeText(mediaPath(item))
-       } else if (menuItem.action === 'delete') {
-         const uid = item.uid
-         store.showToast('card', {
-           body: `删除此${item.t === 'video' ? '视频' : '图片'}？`,
-           thumbs: [{ src: thumbPath(item) }],
-           onConfirm: () => {
-             // 立即从 UI 移除
-             const idx = store.currentMedia.findIndex(i => i.f === item.f)
-             const removed = idx >= 0 ? store.currentMedia.splice(idx, 1)[0] : null
-             // 显示可撤销 toast
-             store.showToast('pill', {
-               thumb: thumbPath(item),
-               label: '已删除',
-               msg: item.f,
-               undo: true,
-               onUndo: () => {
-                 if (removed && idx >= 0) store.currentMedia.splice(idx, 0, removed)
-               },
-               onCommit: () => {
-                 fetch(`/api/media/${encodeURIComponent(uid)}/${encodeURIComponent(item.f)}`, {
-                   method: 'DELETE',
-                 }).catch(() => {
-                   alert('删除失败，请刷新页面')
-                 })
-               },
-             }, 5000)
-           },
-         })
-       }
+        } else if (menuItem.action === 'delete') {
+          const uid = item.uid
+          store.showToast('card', {
+            body: `删除此${item.t === 'video' ? '视频' : '图片'}？`,
+            thumbs: [{ src: thumbPath(item) }],
+            onConfirm: () => {
+              store.hideToast()
+              const idx = store.currentMedia.findIndex(i => i.f === item.f)
+              const removed = idx >= 0 ? store.currentMedia.splice(idx, 1)[0] : null
+              if (removed) store.mediaTotal = Math.max(0, store.mediaTotal - 1)
+              fetch(`/api/media/${encodeURIComponent(uid)}/${encodeURIComponent(item.f)}`, {
+                method: 'DELETE',
+              }).then(res => {
+                if (!res.ok) throw new Error()
+                store.showToast('pill', {
+                  thumb: thumbPath(item),
+                  label: '已删除',
+                  msg: item.f,
+                }, 3000)
+              }).catch(() => {
+                if (removed && idx >= 0) {
+                  store.currentMedia.splice(idx, 0, removed)
+                  store.mediaTotal += 1
+                }
+                alert('删除失败，请刷新页面')
+              })
+            },
+          })
+        }
      })
     ctxMenu.appendChild(li)
   })
